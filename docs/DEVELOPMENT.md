@@ -1,0 +1,68 @@
+# Development Guide
+
+## Local Setup
+
+Requires **Python 3.12+** and **Git**. Optional tools: `ripgrep` (`rg`) for faster code search, and `docker` for optional command sandboxing.
+
+### Windows (PowerShell)
+```powershell
+git clone https://github.com/KrishnaWalia/codepilot.git
+cd codepilot
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -e ".[dev]"
+```
+
+### Linux / macOS
+```bash
+git clone https://github.com/KrishnaWalia/codepilot.git
+cd codepilot
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+pip install -e ".[dev]"
+```
+
+## Running Tests
+
+All routine tests use a mocked provider (`tests/conftest.py::FakeProvider`) and an isolated `CODEPILOT_HOME` directory, so **no API token or credits are required**:
+
+```bash
+pytest -v
+```
+
+Test layout:
+- `tests/unit/test_core.py` — config precedence, permissions, HF provider stream/retry/errors, sessions, compaction, planner, schema validation fallback, logging redaction, secret scanner
+- `tests/unit/test_files_git_context.py` — file tools, conflict detection, undo, Git checkpoints, project/symbol/context engine
+- `tests/unit/test_cli.py` — Typer CLI commands and slash-command dispatch
+- `tests/integration/test_agent.py` — multi-file agent loops, command recovery, safe mode, loop detection, fallback JSON protocol, dev server lifecycle, timeouts
+- `tests/security/test_security.py` — path traversal, symlink escape, `.env`/secret blocking, malformed tool calls, prompt injection, Docker sandbox argv
+- `tests/integration/test_live_hf.py` — optional live check marked `@pytest.mark.live` (skipped unless `CODEPILOT_LIVE=1` and `HF_TOKEN` are set)
+
+Run live Hugging Face connectivity check manually:
+```powershell
+$env:CODEPILOT_LIVE="1"
+$env:HF_TOKEN="hf_..."
+pytest -m live -v
+```
+
+## Secret Scanning & Bytecode Check
+
+Run before every commit:
+```bash
+python -m compileall -q codepilot tests
+python scripts/check_secrets.py
+```
+
+`scripts/check_secrets.py --staged` scans only staged files and can be wired into a local Git `pre-commit` hook.
+
+## Schema Validation Backend
+
+`codepilot/security/validation.py` uses Pydantic v2 when `pydantic_core` loads normally, and automatically falls back to a built-in pure-Python strict validator + JSON-schema generator (`VALIDATOR_BACKEND = "pure-python"`) on systems where native DLLs such as `_pydantic_core` are blocked by OS Application Control policies. Both paths are covered by unit tests.
+
+## Pull Request Checklist
+- Keep provider-specific SDK calls isolated to `codepilot/providers/`.
+- Route all file mutations through `Editor` and all shell execution through `PermissionManager` + `CommandRunner`.
+- Add unit, integration, or security tests for new tools or policy rules.
+- Verify `pytest -v` and `python scripts/check_secrets.py` pass before pushing.
