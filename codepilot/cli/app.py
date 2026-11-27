@@ -1,0 +1,240 @@
+"""Typer application: `codepilot` and its subcommands."""
+from __future__ import annotations
+
+import importlib.util
+import os
+import platform
+import shutil
+import sys
+from pathlib import Path
+from typing import Optional
+
+import typer
+from rich.console import Console
+from rich.table import Table
+
+from .. import __version__
+from ..config import DEFAULT_MODEL, load_settings, save_global
+from ..providers.registry import create_provider
+from ..storage import settings as store
+from ..storage.sessions import SessionStore
+from ..utils.errors import CodePilotError, ProviderError
+from ..utils.logging import configure_logging
+from .display import Display
+
+configure_logging()
+
+app = typer.Typer(add_completion=False, help="CodePilot - an autonomous AI coding agent for your terminal "
+                  "(remote Hugging Face inference; no local models).", context_settings={"help_option_names": ["-h", "--help"]})
+console = Console()
+
+
+def _version(value: bool) -> None:
+    if value:
+        console.print(f"CodePilot {__version__}")
+        raise typer.Exit()
+
+
+@app.callback(invoke_without_command=True)
+def main(
+    ctx: typer.Context,
+    version: bool = typer.Option(False, "--version", "-V", callback=_version, is_eager=True, help="Show version."),
+    model: Optional[str] = typer.Option(None, "--model", "-m", help="Model id to use (overrides config)."),
+    mode: Optional[str] = typer.Option(None, "--mode", help="Permission mode: safe | developer | custom."),
+    workspace: Optional[Path] = typer.Option(None, "--workspace", "-w", help="Project directory (default: cwd)."),
+    resume: Optional[str] = typer.Option(None, "--resume", "-r", help="Resume a saved session by id."),
+    prompt: Optional[str] = typer.Option(None, "--prompt", "-p", help="Run one task non-interactively and exit."),
+    no_history: bool = typer.Option(False, "--no-history", help="Do not persist this session."),
+) -> None:
+    if ctx.invoked_subcommand is not None:
+        ctx.obj = {"model": model, "workspace": workspace}
+        return
+    if mode and mode not in ("safe", "developer", "custom"):
+        console.print("[red]--mode must be safe, developer or custom[/]")
+        raise typer.Exit(2)
+    settings = load_settings(workspace or Path.cwd(), model=model, mode=mode,
+                             persistence=False if no_history else None)
+    if not settings.token:
+        console.print("[yellow]No Hugging Face token configured.[/] Run [bold]codepilot setup[/bold] "
+                      "(or set HF_TOKEN).")
+        raise typer.Exit(1)
+    from .interface import Interface
+    try:
+        ui = Interface(settings, Display(console), resume=resume)
+    except (ProviderError, KeyError, CodePilotError) as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(1)
+    if prompt:
+        ui.run_task(prompt)
+        ui.shutdown()
+        return
+    ui.repl()
+
+
+@app.command()
+def setup() -> None:
+    """Configure your own Hugging Face token and default model."""
+    console.print("[bold cyan]CodePilot setup[/]\n"
+                  "CodePilot sends your prompts and selected project context to Hugging Face Inference Providers.\n"
+                  "No model is downloaded or run on this machine. Free usage is limited by monthly credits and\n"
+                  "provider rate limits; it is not unlimited.\n"
+                  "Create a token at https://huggingface.co/settings/tokens (fine-grained, enable\n"
+                  "'Make calls to Inference Providers').\n")
+    token = os.environ.get("HF_TOKEN", "").strip() if typer.confirm("Use HF_TOKEN from the environment?", default=False) \
+        and os.environ.get("HF_TOKEN") else typer.prompt("Hugging Face token (input hidden)", hide_input=True).strip()
+    if not token:
+        console.print("[red]No token entered.[/]")
+        raise typer.Exit(1)
+    provider = create_provider("huggingface", token=token, model=DEFAULT_MODEL)
+    ok, msg = provider.check_connection()
+    if ok:
+        console.print(f"[green]{msg}[/]")
+    else:
+        console.print(f"[yellow]Could not validate the token right now:[/] {msg}")
+        if not typer.confirm("Save it anyway?", default=False):
+            raise typer.Exit(1)
+    model = DEFAULT_MODEL
+    try:
+        found = provider.list_models(15)
+    except ProviderError:
+        found = []
+    if found:
+        t = Table(title="Available hosted models (trending)")
+        t.add_column("#")
+        t.add_column("Model")
+        for i, m in enumerate(found, 1):
+            t.add_row(str(i), m.id)
+        console.print(t)
+    choice = typer.prompt("Pick a number, or type a model id", default=found[0].id if found else DEFAULT_MODEL)
+    model = found[int(choice) - 1].id if choice.isdigit() and 1 <= int(choice) <= len(found) else choice.strip()
+    path = store.save_token(token)
+    save_global(model=model)
+    console.print(f"[green]Saved.[/] Token stored in {path} (restrictive permissions where the OS supports it). "
+                  f"Model: [bold]{model}[/]\nNever commit this file. Run [bold]codepilot[/bold] in a project folder.")
+
+
+@app.command()
+def init(workspace: Optional[Path] = typer.Option(None, "--workspace", "-w")) -> None:
+    """Analyze the current project and save its context summary."""
+    from ..context.project import project_summary
+    from ..security.workspace import WorkspaceGuard
+    guard = WorkspaceGuard(workspace or Path.cwd())
+    _, summary = project_summary(guard)
+    console.print(summary, markup=False, highlight=False)
+    out = guard.root / ".codepilot"
+    out.mkdir(exist_ok=True)
+    (out / "project_summary.md").write_text(summary, encoding="utf-8")
+    console.print("[dim]Saved .codepilot/project_summary.md (add .codepilot/ to .gitignore).[/dim]")
+
+
+@app.command()
+def models(limit: int = typer.Option(25, "--limit", "-n")) -> None:
+    """Show the configured model and discoverable hosted models."""
+    settings = load_settings(Path.cwd())
+    console.print(f"Configured model: [bold]{settings.model}[/]")
+    if not settings.token:
+        console.print("[yellow]No token; run `codepilot setup` to discover models.[/]")
+        raise typer.Exit(1)
+    from ..providers.registry import ModelRegistry
+    provider = create_provider(settings.provider, token=settings.token, model=settings.model)
+    try:
+        found = ModelRegistry(store.data_dir() / "model_capabilities.json").merge(provider.list_models(limit))
+    except ProviderError as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(1)
+    t = Table(title="Hugging Face Inference Providers: text-generation models")
+    for col in ("Model", "Tool calling (observed)", "Availability"):
+        t.add_column(col)
+    for m in found:
+        t.add_row(m.id, m.tool_calling, m.availability)
+    console.print(t)
+    console.print("[dim]Capabilities are only shown once observed in real use; 'unknown' is not a negative.[/dim]")
+
+
+@app.command()
+def config() -> None:
+    """Show effective configuration (secrets are never displayed)."""
+    s = load_settings(Path.cwd())
+    t = Table(title="CodePilot configuration")
+    t.add_column("Setting")
+    t.add_column("Value")
+    for k, v in s.public_dict().items():
+        t.add_row(k, str(v))
+    console.print(t)
+    src = "environment" if os.environ.get("HF_TOKEN") else ("saved file" if store.read_saved_token() else "none")
+    console.print(f"Token source: {src}")
+    console.print(f"Global config: {store.global_config_path()}\nData dir: {store.data_dir()}\n"
+                  f"Project config (allow-listed keys only): {store.project_config_path(Path.cwd())}")
+
+
+@app.command()
+def doctor(offline: bool = typer.Option(False, "--offline", help="Skip the network check.")) -> None:
+    """Check installation, dependencies, configuration and connectivity."""
+    rows: list[tuple[str, str, str]] = []
+
+    def add(name: str, ok: bool | None, detail: str) -> None:
+        rows.append((name, {True: "[green]OK[/]", False: "[red]FAIL[/]", None: "[yellow]INFO[/]"}[ok], detail))
+
+    add("Python", sys.version_info >= (3, 12), f"{platform.python_version()} on {platform.system()}")
+    for mod in ("typer", "rich", "huggingface_hub", "pydantic", "dotenv", "platformdirs"):
+        add(f"package {mod}", importlib.util.find_spec(mod) is not None, "")
+    from ..security.validation import VALIDATOR_BACKEND
+    add(
+        "schema validator",
+        None,
+        "pure-python fallback (pydantic native extension unavailable)"
+        if VALIDATOR_BACKEND == "pure-python"
+        else VALIDATOR_BACKEND,
+    )
+    add("git", shutil.which("git") is not None, shutil.which("git") or "not found (Git features disabled)")
+    add("ripgrep", None, shutil.which("rg") or "not found (Python search fallback is used)")
+    add("docker (optional sandbox)", None, shutil.which("docker") or "not found (optional)")
+    local_ai = [m for m in ("torch", "tensorflow", "transformers", "llama_cpp") if importlib.util.find_spec(m)]
+    add("local AI libraries", None, ("present in env but unused: " + ", ".join(local_ai)) if local_ai
+        else "none installed (all inference is remote)")
+    s = load_settings(Path.cwd())
+    add("HF token", bool(s.token), "configured" if s.token else "missing - run `codepilot setup`")
+    add("model", None, s.model)
+    try:
+        store.config_dir()
+        store.data_dir()
+        add("storage dirs writable", True, str(store.data_dir()))
+    except OSError as exc:
+        add("storage dirs writable", False, str(exc))
+    if s.token and not offline:
+        ok, msg = create_provider("huggingface", token=s.token, model=s.model).check_connection()
+        add("Hugging Face API", ok, msg)
+    t = Table(title="codepilot doctor")
+    for col in ("Check", "Status", "Details"):
+        t.add_column(col)
+    for r in rows:
+        t.add_row(*r)
+    console.print(t)
+    if any("FAIL" in r[1] for r in rows):
+        raise typer.Exit(1)
+
+
+@app.command()
+def history(limit: int = typer.Option(20, "--limit", "-n"), search: Optional[str] = typer.Option(None, "--search", "-s")) -> None:
+    """List (or search) saved sessions."""
+    sessions = SessionStore(store.data_dir() / "sessions.sqlite3")
+    if search:
+        for sid, role, snip in sessions.search(search):
+            console.print(f"[cyan]{sid}[/] {role}: {snip}", highlight=False)
+        return
+    t = Table(title="Saved sessions")
+    for col in ("ID", "Updated", "Msgs", "Workspace", "Title"):
+        t.add_column(col)
+    import time
+    for s in sessions.list(limit):
+        t.add_row(s.id, time.strftime("%Y-%m-%d %H:%M", time.localtime(s.updated_at)), str(s.messages), s.workspace, s.title)
+    console.print(t)
+
+
+@app.command("history-clear")
+def history_clear(yes: bool = typer.Option(False, "--yes", "-y")) -> None:
+    """Delete all locally saved conversation history."""
+    if not yes and not typer.confirm("Delete ALL saved sessions?", default=False):
+        raise typer.Exit()
+    sessions = SessionStore(store.data_dir() / "sessions.sqlite3")
+    console.print(f"Deleted {sessions.clear_all()} session(s).")
