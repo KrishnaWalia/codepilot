@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "codepilot-cli"
+version = "0.1.0"
+description = "An autonomous AI coding agent for your terminal, powered by remote Hugging Face Inference Providers (no local models)."
+readme = "README.md"
+requires-python = ">=3.12"
+license = {text = "MIT"}
+keywords = ["ai", "agent", "cli", "coding", "huggingface"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Operating System :: OS Independent",
+  "Environment :: Console",
+]
+dependencies = [
+  "typer>=0.12",
+  "rich>=13.7",
+  "huggingface_hub>=0.34",
+  "pydantic>=2.7,<3.0",
+  "python-dotenv>=1.0,<2.0",
+  "platformdirs>=4.2,<5.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "ruff>=0.5"]
+
+[project.scripts]
+codepilot = "codepilot.main:app"
+
+[tool.setuptools.packages.find]
+include = ["codepilot*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "function"
+markers = ["live: needs a real HF_TOKEN and network (run with CODEPILOT_LIVE=1)"]
+
+[tool.ruff]
+line-length = 130
