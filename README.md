@@ -2,7 +2,7 @@
 
 An autonomous AI coding agent for your terminal. It reads your project, plans, edits files, runs approved commands, tests and reports honestly. **All AI inference is remote** through [Hugging Face Inference Providers](https://huggingface.co/docs/inference-providers): no local model, no PyTorch, no GPU, no model downloads.
 
-> **Status: v0.1.0** — Verified locally on Windows (Python 3.15): `pytest -v` passes (`128 passed, 2 skipped`; live HF API and Windows symlink tests skipped in standard local runs). Run `codepilot setup` with your own `HF_TOKEN` for live inference. See [PROGRESS.md](PROGRESS.md).
+> **Status: v0.1.0** — Verified locally on Windows (Python 3.15): `pytest -v` passes (`148 passed, 2 skipped`; live HF API and Windows symlink tests skipped in standard local runs). Run `codepilot setup` with your own `HF_TOKEN` for live inference. See [PROGRESS.md](PROGRESS.md).
 
 ## Is it free?
 Hugging Face gives every account a small monthly allowance of Inference Provider credits (more with PRO). CodePilot itself is free and open source, but usage is **limited, not unlimited**: when credits or rate limits run out you will see a clear `quota` / `rate_limit` message. You can pick any model your enabled providers serve, and some providers offer free tiers. Agents make many requests per task, so a free allowance goes quickly with large models; smaller coder models stretch it further.
@@ -29,24 +29,24 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -e .
 codepilot setup
 ```
-Or use `scripts/install.ps1` / `scripts/install.sh`. To use `codepilot` from any folder, install with `pipx install .`. If Windows Application Control blocks `.venv\Scripts\codepilot.exe`, invoke the CLI via `.\.venv\Scripts\python.exe -m codepilot.main`.
+Or use `scripts/install.ps1` / `scripts/install.sh`. To use `codepilot` from any folder, install with `pipx install .`, or run `.\scripts\setup_profile.ps1` on Windows PowerShell. If Windows Application Control blocks `.venv\Scripts\codepilot.exe`, invoke the CLI via `.\.venv\Scripts\python.exe -m codepilot`.
 
 ## Hugging Face setup
 1. Create an account at huggingface.co.
-2. Create a **fine-grained token** at Settings → Access Tokens with the permission *Make calls to Inference Providers*.
-3. Run `codepilot setup`, paste the token (input hidden) and choose a model. Model ids come from the live hub listing (`codepilot models`); availability varies by account and provider. Tool-calling support differs per model: CodePilot learns it by observation and otherwise falls back to a validated JSON protocol.
+2. Create a **fine-grained token** with *Make calls to Inference Providers*: `https://huggingface.co/settings/tokens/new?preset=inference`.
+3. Run `codepilot setup`, paste the token (input hidden) and choose an open model. Model ids come from the live hub listing (`codepilot models --search qwen`, filtering out gated models by default; pass `--include-gated` to see gated models). Availability varies by account and provider. Tool-calling support differs per model: CodePilot learns it by observation and otherwise falls back to a validated JSON protocol.
 
 Environment overrides: `HF_TOKEN`, `HF_MODEL`, `HF_PROVIDER` (see `.env.example`).
 
 ## Usage
 ```bash
 cd your-project
-codepilot                       # interactive
+codepilot                       # interactive (or: python -m codepilot)
 codepilot -p "run the tests and fix failures"   # one-shot
-codepilot --model Qwen/Qwen2.5-Coder-32B-Instruct --mode safe
-codepilot setup | init | models | config | doctor | history | history-clear | --version
+codepilot --model Qwen/Qwen3-Coder-30B-A3B-Instruct --mode safe
+codepilot setup | init | models [--search Q] [--include-gated] | config | config-set KEY VAL | config-reset | doctor | history [--delete ID] | history-clear | --version
 ```
-Slash commands: `/help /init /ask /plan /edit /create /fix /refactor /explain /search /test /run /model /models /context /diff /undo /history /compact /clear /permissions /exit` (aliases in `/help`). Anything else is a natural-language task.
+Slash commands: `/help /init /ask /plan /edit /create /fix /refactor /explain /search /test /run /model /models /context /diff /undo /checkpoint /restore /history /resume /compact /clear /export /permissions /exit` (aliases in `/help`). Anything else is a natural-language task.
 
 ## Permission modes
 | Mode | Behaviour |

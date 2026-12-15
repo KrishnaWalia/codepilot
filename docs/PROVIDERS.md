@@ -8,9 +8,9 @@ CodePilot performs **zero local AI inference**. All LLM requests are sent over H
 
 ### Account & Token Setup
 1. Sign up or log in at https://huggingface.co.
-2. Create a **Fine-grained** access token at https://huggingface.co/settings/tokens.
-3. Grant the permission **"Make calls to Inference Providers"** (and read access if accessing gated/private hub resources you own).
-4. Run `codepilot setup` to store the token in your OS user config directory, or export `HF_TOKEN` in your shell.
+2. Create a **Fine-grained** access token with **"Make calls to Inference Providers"** (`inference.*`) via `https://huggingface.co/settings/tokens/new?preset=inference` (add repository Read access if using gated models you have been approved for).
+3. Run `codepilot setup` (or `python -m codepilot setup`) to store the token in your OS user config directory, or export `HF_TOKEN` in your shell.
+4. Run `codepilot doctor` to verify both token permissions (`check_connection()`) and zero-credit model availability (`check_model()`).
 
 ### Free Allowance Reality Check
 - Hugging Face accounts include a limited monthly allowance of Inference Provider credits (larger on PRO plans), and specific third-party providers may expose limited free tiers.
@@ -19,7 +19,7 @@ CodePilot performs **zero local AI inference**. All LLM requests are sent over H
 - Smaller coder models (or switching `hf_provider`) consume allowance more slowly than very large models.
 
 ### Model Discovery & Capabilities
-- Run `codepilot models` (or `/models` inside the interactive REPL) to query live text-generation models served via Hugging Face Inference Providers (`HfApi.list_models(inference_provider="all", ...)`).
+- Run `codepilot models [--search QUERY] [--include-gated]` (or `/models [search] [--all]` inside the interactive REPL) to query text-generation models served via Hugging Face Inference Providers. Open (non-gated) models are shown by default; pass `--include-gated` / `--all` to include gated models requiring license acceptance.
 - CodePilot does **not** guess or fabricate model capabilities (`tool_calling`, `streaming`, `context_window`).
 - `ModelRegistry` (`codepilot/providers/registry.py`) records `tool_calling` as `"yes"` or `"no"` **only after observing real behavior** in `data_dir()/model_capabilities.json`. Until observed, capability status is shown as `"unknown"`.
 
@@ -41,6 +41,7 @@ The agent engine (`codepilot/agent/`) only depends on the abstract interface in 
 - `Provider.chat(messages, tools=None, on_text=None, stream=True) -> ChatResponse`
 - `Provider.list_models(limit=25) -> list[ModelInfo]`
 - `Provider.check_connection() -> tuple[bool, str]`
+- `Provider.check_model(model=None) -> tuple[bool, str]` (optional metadata check)
 
 To add OpenAI-compatible, Anthropic, Groq, or another remote API later:
 1. Subclass `Provider` in `codepilot/providers/<name>.py`.

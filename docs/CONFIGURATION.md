@@ -28,6 +28,11 @@ Files stored there:
 
 Run `codepilot config` to inspect the exact paths and effective settings (tokens are always shown as `"set"` or `"not set"`).
 
+Manage global settings from the CLI:
+- `codepilot config-set <key> <value>` — validate, coerce, and persist a key in `config.json` (credentials and workspace cannot be modified here).
+- `codepilot config-reset [--yes]` — reset `config.json` to built-in defaults (preserves your saved `HF_TOKEN`).
+- `codepilot history --delete <id>` — delete a specific saved session by ID or prefix.
+
 ## Global Configuration Keys (`config.json`)
 
 | Key | Default | Description |
