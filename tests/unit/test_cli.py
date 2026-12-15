@@ -65,3 +65,13 @@ def test_module_entrypoint():
     r = subprocess.run([sys.executable, "-m", "codepilot", "--version"], capture_output=True, text=True)
     assert r.returncode == 0 and __version__ in r.stdout
 
+
+def test_config_set_and_reset_commands():
+    r1 = runner.invoke(app, ["config-set", "mode", "safe"])
+    assert r1.exit_code == 0 and "safe" in r1.output
+    r_bad = runner.invoke(app, ["config-set", "token", "hf_x"])
+    assert r_bad.exit_code == 2
+    r2 = runner.invoke(app, ["config-reset", "--yes"])
+    assert r2.exit_code == 0 and "reset" in r2.output.lower()
+
+

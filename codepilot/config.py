@@ -6,6 +6,7 @@ allow-list of harmless keys and can never touch permissions, sandboxing or crede
 """
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
@@ -105,3 +106,72 @@ def save_global(**values: Any) -> None:
         if k in GLOBAL_KEYS:
             data[k] = v
     store.write_json(store.global_config_path(), data)
+
+
+def set_global_key(key: str, raw_value: str) -> Any:
+    """Validate, coerce, and persist a single global configuration key."""
+    if key not in GLOBAL_KEYS:
+        raise ValueError(f"Cannot set {key!r}. Allowed keys: {', '.join(sorted(GLOBAL_KEYS))}")
+    default_val = getattr(Settings(), key)
+    raw = raw_value.strip()
+    if isinstance(default_val, bool):
+        low = raw.lower()
+        if low in ("1", "true", "yes", "on"):
+            value: Any = True
+        elif low in ("0", "false", "no", "off"):
+            value = False
+        else:
+            raise ValueError(f"{key} requires a boolean (true/false).")
+    elif isinstance(default_val, int):
+        try:
+            value = int(raw)
+        except ValueError:
+            raise ValueError(f"{key} requires an integer.") from None
+        if value < 1:
+            raise ValueError(f"{key} must be at least 1.")
+    elif isinstance(default_val, list):
+        if not raw:
+            value = []
+        elif raw.startswith("["):
+            try:
+                parsed = json.loads(raw)
+            except ValueError as exc:
+                raise ValueError(f"{key} requires a JSON array or comma-separated list: {exc}") from None
+            if not isinstance(parsed, list) or not all(isinstance(item, str) for item in parsed):
+                raise ValueError(f"{key} must be a list of strings.")
+            value = parsed
+        else:
+            value = [item.strip() for item in raw.split(",") if item.strip()]
+    elif isinstance(default_val, dict):
+        try:
+            parsed = json.loads(raw)
+        except ValueError as exc:
+            raise ValueError(f"{key} requires a JSON object: {exc}") from None
+        if not isinstance(parsed, dict):
+            raise ValueError(f"{key} must be a JSON object.")
+        if key == "custom_permissions":
+            from .permissions.policy import CATEGORIES, DECISIONS
+            for ck, cv in parsed.items():
+                if ck not in CATEGORIES:
+                    raise ValueError(f"Unknown permission category {ck!r}. Allowed: {', '.join(CATEGORIES)}")
+                if cv not in DECISIONS:
+                    raise ValueError(f"Invalid decision {cv!r} for {ck}. Allowed: {', '.join(DECISIONS)}")
+        value = parsed
+    else:
+        value = raw
+        if key == "mode" and value not in ("safe", "developer", "custom"):
+            raise ValueError("mode must be safe, developer, or custom.")
+        if key == "provider" and value != "huggingface":
+            raise ValueError("Unsupported provider; supported: huggingface.")
+    save_global(**{key: value})
+    return value
+
+
+def reset_global() -> bool:
+    """Remove global config.json (does not delete saved API credentials)."""
+    path = store.global_config_path()
+    if path.exists():
+        path.unlink()
+        return True
+    return False
+

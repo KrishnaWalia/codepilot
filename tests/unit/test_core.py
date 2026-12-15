@@ -13,7 +13,7 @@ import pytest
 
 from codepilot.agent.compaction import compact_messages, shrink_tool_results
 from codepilot.agent.planner import classify_task, parse_structured
-from codepilot.config import load_settings, save_global
+from codepilot.config import load_settings, reset_global, save_global, set_global_key
 from codepilot.permissions.manager import PermissionManager
 from codepilot.permissions.approvals import ScriptedApprover
 from codepilot.permissions.policy import Policy, classify_command
@@ -58,6 +58,25 @@ def test_token_saved_and_loaded(ws):
     store.save_token('hf_abc"def\\123456789')
     assert store.read_saved_token() == 'hf_abc"def\\123456789'
     assert load_settings(ws).token.startswith("hf_abc")
+
+
+def test_set_and_reset_global_config(ws):
+    store.save_token("hf_keep_this_token_123456789")
+    assert set_global_key("mode", "safe") == "safe"
+    assert set_global_key("max_iterations", "12") == 12
+    assert set_global_key("sandbox_enabled", "true") is True
+    assert set_global_key("trusted_commands", "pytest -q, npm test") == ["pytest -q", "npm test"]
+    s = load_settings(ws)
+    assert s.mode == "safe" and s.max_iterations == 12 and s.sandbox_enabled is True
+    assert s.trusted_commands == ["pytest -q", "npm test"]
+    for bad_key, bad_val in [("token", "hf_x"), ("workspace", "/"), ("mode", "yolo"), ("sandbox_enabled", "maybe"), ("max_iterations", "0")]:
+        with pytest.raises(ValueError):
+            set_global_key(bad_key, bad_val)
+    assert reset_global() is True
+    assert reset_global() is False
+    s2 = load_settings(ws)
+    assert s2.mode == "developer" and s2.token == "hf_keep_this_token_123456789"
+
 
 
 # ---- permissions --------------------------------------------------------------------------

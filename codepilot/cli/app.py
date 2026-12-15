@@ -14,7 +14,7 @@ from rich.console import Console
 from rich.table import Table
 
 from .. import __version__
-from ..config import DEFAULT_MODEL, load_settings, save_global
+from ..config import DEFAULT_MODEL, load_settings, reset_global, save_global, set_global_key
 from ..providers.registry import create_provider
 from ..storage import settings as store
 from ..storage.sessions import SessionStore
@@ -176,6 +176,29 @@ def config() -> None:
     console.print(f"Token source: {src}")
     console.print(f"Global config: {store.global_config_path()}\nData dir: {store.data_dir()}\n"
                   f"Project config (allow-listed keys only): {store.project_config_path(Path.cwd())}")
+
+
+@app.command("config-set")
+def config_set(
+    key: str = typer.Argument(..., help="Global configuration key (e.g. mode, model, max_iterations)."),
+    value: str = typer.Argument(..., help="New value."),
+) -> None:
+    """Set a persistent global configuration option (cannot modify API tokens)."""
+    try:
+        coerced = set_global_key(key, value)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(2)
+    console.print(f"[green]Updated {key} = {coerced!r}[/] in {store.global_config_path()}")
+
+
+@app.command("config-reset")
+def config_reset(yes: bool = typer.Option(False, "--yes", "-y", help="Skip confirmation prompt.")) -> None:
+    """Reset global configuration to defaults (keeps your saved HF token)."""
+    if not yes and not typer.confirm("Reset global configuration to built-in defaults?", default=False):
+        raise typer.Exit()
+    removed = reset_global()
+    console.print("[green]Global configuration reset to defaults.[/]" if removed else "[dim]Already using defaults.[/dim]")
 
 
 @app.command()
