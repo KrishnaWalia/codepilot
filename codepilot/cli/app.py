@@ -78,10 +78,13 @@ def setup() -> None:
                   "CodePilot sends your prompts and selected project context to Hugging Face Inference Providers.\n"
                   "No model is downloaded or run on this machine. Free usage is limited by monthly credits and\n"
                   "provider rate limits; it is not unlimited.\n"
-                  "Create a token at https://huggingface.co/settings/tokens (fine-grained, enable\n"
-                  "'Make calls to Inference Providers').\n")
-    token = os.environ.get("HF_TOKEN", "").strip() if typer.confirm("Use HF_TOKEN from the environment?", default=False) \
-        and os.environ.get("HF_TOKEN") else typer.prompt("Hugging Face token (input hidden)", hide_input=True).strip()
+                  "Create a fine-grained token with 'Make calls to Inference Providers' permission:\n"
+                  "https://huggingface.co/settings/tokens/new?preset=inference\n")
+    env_token = os.environ.get("HF_TOKEN", "").strip()
+    if env_token and typer.confirm("Use HF_TOKEN from the environment?", default=False):
+        token = env_token
+    else:
+        token = typer.prompt("Hugging Face token (input hidden)", hide_input=True).strip()
     if not token:
         console.print("[red]No token entered.[/]")
         raise typer.Exit(1)

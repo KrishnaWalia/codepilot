@@ -366,3 +366,69 @@ def test_secret_scanner_script(tmp_path):
     r_tok = subprocess.run([sys.executable, str(script), "--root", str(clean_dir)], capture_output=True, text=True)
     assert r_tok.returncode == 1 and "leaked.py" in r_tok.stderr
 
+
+def test_hf_classify_error_401_403_and_gated():
+    from codepilot.providers.huggingface import classify_error
+
+    gated = classify_error(HttpErr(403, "Access to model meta-llama/Llama-3.1-8B-Instruct is restricted (gated)"))
+    assert gated.kind == "auth" and "gated model" in str(gated).lower() and "/model" in str(gated)
+
+    perm = classify_error(HttpErr(403, "This authentication method does not have sufficient permissions"))
+    assert perm.kind == "auth" and "preset=inference" in str(perm) and "sufficient permissions" in str(perm)
+
+    auth = classify_error(HttpErr(401, "Invalid user token hf_abcdefghijklmnopqrstuvwxyz0123"))
+    assert auth.kind == "auth" and "401" in str(auth) and "hf_abcdef" not in str(auth) and "[REDACTED]" in str(auth)
+
+
+def test_hf_check_connection_fine_grained_scope(monkeypatch):
+    import huggingface_hub
+
+    responses = []
+
+    class StubApi:
+        def __init__(self, token=None):
+            self.token = token
+
+        def whoami(self):
+            return responses.pop(0)
+
+    monkeypatch.setattr(huggingface_hub, "HfApi", StubApi)
+    p = HuggingFaceProvider("hf_x_token_value_123456789", "m/x", client=FakeClient([]))
+
+    responses.append({"name": "alice", "auth": {"accessToken": {"role": "fineGrained", "fineGrained": {"global": ["discussion.write"]}}}})
+    ok, msg = p.check_connection()
+    assert not ok and "Make calls to Inference Providers" in msg and "preset=inference" in msg
+
+    responses.append({"name": "alice", "auth": {"accessToken": {"role": "fineGrained", "fineGrained": {"global": ["inference.serverless.write"]}}}})
+    ok, msg = p.check_connection()
+    assert ok and "alice" in msg
+
+    responses.append({"name": "alice", "auth": {"accessToken": {"role": "read"}}})
+    ok, msg = p.check_connection()
+    assert ok and "alice" in msg
+
+
+def test_hf_list_models_filters_gated_by_default(monkeypatch):
+    import huggingface_hub
+
+    seen_calls = []
+
+    class StubApi:
+        def __init__(self, token=None):
+            self.token = token
+
+        def list_models(self, **kwargs):
+            seen_calls.append(kwargs)
+            return [SimpleNamespace(id="Qwen/Qwen3-Coder-30B-A3B-Instruct")]
+
+    monkeypatch.setattr(huggingface_hub, "HfApi", StubApi)
+    p = HuggingFaceProvider("hf_x_token_value_123456789", "m/x", client=FakeClient([]))
+
+    res_default = p.list_models(limit=10)
+    assert res_default[0].id == "Qwen/Qwen3-Coder-30B-A3B-Instruct"
+    assert seen_calls[0]["gated"] is False
+
+    p.list_models(limit=10, include_gated=True)
+    assert "gated" not in seen_calls[1]
+
+

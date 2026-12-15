@@ -33,9 +33,25 @@ def classify_error(exc: BaseException, had_tools: bool = False) -> ProviderError
         except (TypeError, ValueError, AttributeError):
             retry_after = None
     name = type(exc).__name__.lower()
-    if status in (401, 403) or "invalid token" in low or "unauthorized" in low:
-        return ProviderError("Authentication failed. Check your Hugging Face token (it needs "
-                             "'Make calls to Inference Providers' permission).", "auth")
+    if "gated" in name or "gated" in low or "access to model" in low or "accept the license" in low:
+        return ProviderError(
+            "Access to this gated model was denied (403). Request access on its Hugging Face page or "
+            f"switch to an open model with `/model <id>` (see `codepilot models`). Details: {text}",
+            "auth",
+        )
+    if status == 403:
+        return ProviderError(
+            "Access denied (403). Your Hugging Face token may be missing the 'Make calls to Inference Providers' "
+            "permission (create one at https://huggingface.co/settings/tokens/new?preset=inference), or the "
+            f"selected model may be gated. Details: {text}",
+            "auth",
+        )
+    if status == 401 or "invalid token" in low or "unauthorized" in low:
+        return ProviderError(
+            "Authentication failed (401). Check your Hugging Face token (create a fine-grained token at "
+            f"https://huggingface.co/settings/tokens/new?preset=inference). Details: {text}",
+            "auth",
+        )
     if status == 402 or "credit" in low or "exceeded your monthly" in low or "payment required" in low:
         return ProviderError("Hugging Face inference credits are exhausted for this account/provider. "
                              "Free usage is limited; wait for the monthly reset, pick another model/provider, "
@@ -179,12 +195,19 @@ class HuggingFaceProvider(Provider):
         return ChatResponse(getattr(msg, "content", None) or "", calls, usage, getattr(choice, "finish_reason", None))
 
     # ---- discovery / health -----------------------------------------------------------------
-    def list_models(self, limit: int = 25) -> list[ModelInfo]:
+    def list_models(self, limit: int = 25, *, include_gated: bool = False) -> list[ModelInfo]:
         try:
             from huggingface_hub import HfApi
             api = HfApi(token=self._token)
-            models = api.list_models(inference_provider="all", pipeline_tag="text-generation",
-                                     sort="trending_score", limit=limit)
+            kwargs: dict[str, Any] = {
+                "inference_provider": "all",
+                "pipeline_tag": "text-generation",
+                "sort": "trending_score",
+                "limit": limit,
+            }
+            if not include_gated:
+                kwargs["gated"] = False
+            models = api.list_models(**kwargs)
             return [ModelInfo(m.id, "huggingface", availability="live") for m in models]
         except Exception as exc:  # noqa: BLE001
             raise classify_error(exc) from None
@@ -193,7 +216,23 @@ class HuggingFaceProvider(Provider):
         try:
             from huggingface_hub import HfApi
             info = HfApi(token=self._token).whoami()
-            return True, f"Authenticated as {info.get('name', 'unknown user')}"
+            name = info.get("name", "unknown user")
+            token_info = (info.get("auth") or {}).get("accessToken") or {}
+            if token_info.get("role") == "fineGrained":
+                fg = token_info.get("fineGrained") or {}
+                perms = fg.get("global") if isinstance(fg, dict) else None
+                if perms is None:
+                    perms = token_info.get("global")
+                if isinstance(perms, list) and not any(
+                    isinstance(p, str) and p.startswith("inference.") for p in perms
+                ):
+                    return (
+                        False,
+                        f"Authenticated as {name}, but this fine-grained token is missing "
+                        "'Make calls to Inference Providers' permission. Create one at "
+                        "https://huggingface.co/settings/tokens/new?preset=inference",
+                    )
+            return True, f"Authenticated as {name}"
         except Exception as exc:  # noqa: BLE001
             err = classify_error(exc)
             return False, str(err)
