@@ -1,6 +1,9 @@
 """CLI smoke tests (no network)."""
 from __future__ import annotations
 
+import subprocess
+import sys
+
 from typer.testing import CliRunner
 
 from codepilot import __version__
@@ -56,3 +59,9 @@ def test_slash_commands_dispatch(make_runtime, ws):
     assert rt.ctx.permissions.mode == "custom"
     dispatch(ui, "/exit")
     assert ui.running is False
+
+
+def test_module_entrypoint():
+    r = subprocess.run([sys.executable, "-m", "codepilot", "--version"], capture_output=True, text=True)
+    assert r.returncode == 0 and __version__ in r.stdout
+
