@@ -53,9 +53,13 @@ def classify_error(exc: BaseException, had_tools: bool = False) -> ProviderError
             "auth",
         )
     if status == 402 or "credit" in low or "exceeded your monthly" in low or "payment required" in low:
-        return ProviderError("Hugging Face inference credits are exhausted for this account/provider. "
-                             "Free usage is limited; wait for the monthly reset, pick another model/provider, "
-                             "or add credits.", "quota")
+        return ProviderError(
+            "Hugging Face Inference Providers returned 402 (credits required). Free Hugging Face "
+            "accounts do not include monthly Inference Provider credits; add credits or Hugging Face PRO, "
+            "or run `codepilot setup` to use a free-tier provider (Groq, OpenRouter, or Gemini). "
+            f"Details: {text}",
+            "quota",
+        )
     if status == 429 or "rate limit" in low or "too many requests" in low:
         return ProviderError("Rate limit reached.", "rate_limit", retry_after)
     if status == 404 or "not found" in low or "not supported for provider" in low:
