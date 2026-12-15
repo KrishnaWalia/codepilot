@@ -60,6 +60,13 @@ def test_token_saved_and_loaded(ws):
     assert load_settings(ws).token.startswith("hf_abc")
 
 
+def test_save_secret_preserves_multiple_provider_keys():
+    store.save_secret("HF_TOKEN", "hf_one_value_123456789")
+    store.save_secret("GROQ_API_KEY", "gsk_two_value_123456789")
+    assert store.read_saved_secret("HF_TOKEN") == "hf_one_value_123456789"
+    assert store.read_saved_secret("GROQ_API_KEY") == "gsk_two_value_123456789"
+
+
 def test_set_and_reset_global_config(ws):
     store.save_token("hf_keep_this_token_123456789")
     assert set_global_key("mode", "safe") == "safe"

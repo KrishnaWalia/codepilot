@@ -72,15 +72,28 @@ def write_json(path: Path, data: dict[str, Any]) -> None:
     _atomic_write(path, json.dumps(data, indent=2, sort_keys=True))
 
 
+def read_saved_secret(env_var: str = "HF_TOKEN") -> str:
+    return (dotenv_values(secrets_env_path()).get(env_var) or "").strip()
+
+
+def save_secret(env_var: str, value: str) -> Path:
+    path = secrets_env_path()
+    entries = {k: v for k, v in dotenv_values(path).items() if v is not None} if path.exists() else {}
+    entries[env_var] = value
+    lines = []
+    for k in sorted(entries):
+        escaped = entries[k].replace("\\", "\\\\").replace('"', '\\"')
+        lines.append(f'{k}="{escaped}"')
+    _atomic_write(path, "\n".join(lines) + "\n", private=True)
+    return path
+
+
 def read_saved_token() -> str:
-    return (dotenv_values(secrets_env_path()).get("HF_TOKEN") or "").strip()
+    return read_saved_secret("HF_TOKEN")
 
 
 def save_token(token: str) -> Path:
-    path = secrets_env_path()
-    escaped = token.replace("\\", "\\\\").replace('"', '\\"')
-    _atomic_write(path, f'HF_TOKEN="{escaped}"\n', private=True)
-    return path
+    return save_secret("HF_TOKEN", token)
 
 
 def delete_token() -> bool:

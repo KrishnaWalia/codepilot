@@ -105,11 +105,14 @@ def test_env_and_keys_unreadable_everywhere(rt, ws):
 
 def test_redaction_patterns():
     register_secret("my-custom-secret-value")
-    text = ("token hf_abcdefghijklmnopqrstuvwxyz0123 key sk-abcdefghijklmnopqrstuvwxyz AKIAABCDEFGHIJKLMNOP "
+    text = ("token hf_abcdefghijklmnopqrstuvwxyz0123 groq gsk_abcdefghijklmnopqrstuvwxyz0123 "
+            "or sk-or-v1-abcdefghijklmnopqrstuvwxyz0123 gem AIzaSyABCDEFGHIJKLMNOPQRSTUVWXYZ123456 "
+            "key sk-abcdefghijklmnopqrstuvwxyz AKIAABCDEFGHIJKLMNOP "
             "password=hunter2hunter2 Authorization: Bearer abc.def.ghi custom my-custom-secret-value "
             "-----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END RSA PRIVATE KEY-----")
     out = redact(text)
-    for leaked in ("hf_abcdef", "sk-abcdef", "AKIAABCDEF", "hunter2hunter2", "abc.def.ghi", "my-custom-secret-value", "MIIE"):
+    for leaked in ("hf_abcdef", "gsk_abcdef", "sk-or-v1-", "AIzaSy", "sk-abcdef", "AKIAABCDEF",
+                   "hunter2hunter2", "abc.def.ghi", "my-custom-secret-value", "MIIE"):
         assert leaked not in out
     assert contains_secret(text) and not contains_secret("nothing here")
 
