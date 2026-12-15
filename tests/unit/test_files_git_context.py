@@ -231,3 +231,12 @@ def test_project_detection_rust_go_sql_and_scripts(ws):
     assert info.scripts["cli"] == "x:main" and info.scripts["start.bat"] == "script file"
     assert any("schema.sql" in d for d in info.database)
 
+
+def test_edit_near_match_hint(rt, ws):
+    (ws / "hint.py").write_text("def greet():\n    return 'hi'\n", encoding="utf-8")
+    run_tool(rt, "read_file", path="hint.py")
+    r = run_tool(rt, "edit_file", path="hint.py", old_string="      return 'hi'", new_string="    return 'bye'")
+    assert not r.ok and r.kind == "error" and "line(s): 2" in r.output
+    assert (ws / "hint.py").read_text(encoding="utf-8") == "def greet():\n    return 'hi'\n"
+
+

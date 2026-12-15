@@ -72,6 +72,19 @@ class DiffArgs(StrictArgs):
     other_path: Optional[str] = Field(None, description="Second file to compare against.")
 
 
+def _near_match_hint(text: str, needle: str) -> str:
+    first = next((ln.strip() for ln in needle.splitlines() if ln.strip()), "")
+    if not first:
+        return ""
+    lines = text.splitlines()
+    hits = [str(i) for i, ln in enumerate(lines, 1) if ln.strip() == first]
+    if not hits and len(first) >= 6:
+        hits = [str(i) for i, ln in enumerate(lines, 1) if first in ln.strip()]
+    if not hits:
+        return ""
+    return f" Closest match(es) near line(s): {', '.join(hits[:3])}."
+
+
 def _authorize(ctx: ToolContext, prev: Preview, verb: str) -> None:
     category = "delete" if prev.new is None else "write"
     if ctx.permissions.decision(category) == "deny":
@@ -181,7 +194,10 @@ def register_tools(reg: ToolRegistry) -> None:
         tf = ctx.editor.check_fresh(a.path)
         count = tf.text.count(a.old_string)
         if count == 0:
-            raise ToolError("old_string was not found. Re-read the file and copy the exact text including whitespace.")
+            hint = _near_match_hint(tf.text, a.old_string)
+            raise ToolError(
+                "old_string was not found. Re-read the file and copy the exact text including whitespace." + hint
+            )
         if count > 1 and not a.replace_all:
             raise ToolError(f"old_string matches {count} places; add more context to make it unique or set replace_all.")
         new_text = tf.text.replace(a.old_string, a.new_string) if a.replace_all else tf.text.replace(a.old_string, a.new_string, 1)
