@@ -1,14 +1,14 @@
 # CodePilot
 
-An autonomous AI coding agent for your terminal. It reads your project, plans, edits files, runs approved commands, tests and reports honestly. **All AI inference is remote** through [Hugging Face Inference Providers](https://huggingface.co/docs/inference-providers): no local model, no PyTorch, no GPU, no model downloads.
+An autonomous AI coding agent for your terminal. It reads your project, plans, edits files, runs approved commands, tests and reports honestly. **All AI inference is remote** via [Groq](https://console.groq.com/), [OpenRouter](https://openrouter.ai/), [Google Gemini](https://aistudio.google.com/), [Hugging Face Inference Providers](https://huggingface.co/docs/inference-providers), or any remote `https://` OpenAI-compatible endpoint: no local model, no PyTorch, no GPU, no model downloads.
 
-> **Status: v0.1.0** — Verified locally on Windows (Python 3.15): `pytest -v` passes (`148 passed, 2 skipped`; live HF API and Windows symlink tests skipped in standard local runs). Run `codepilot setup` with your own `HF_TOKEN` for live inference. See [PROGRESS.md](PROGRESS.md).
+> **Status: v0.1.1** — Verified locally on Windows: `pytest -v` passes (`166 passed, 2 skipped`; live HF API and Windows symlink tests skipped in standard local runs). Run `codepilot setup` with your own API key (such as a free Groq, OpenRouter, or Gemini key) for live inference. See [PROGRESS.md](PROGRESS.md).
 
 ## Is it free?
-Hugging Face gives every account a small monthly allowance of Inference Provider credits (more with PRO). CodePilot itself is free and open source, but usage is **limited, not unlimited**: when credits or rate limits run out you will see a clear `quota` / `rate_limit` message. You can pick any model your enabled providers serve, and some providers offer free tiers. Agents make many requests per task, so a free allowance goes quickly with large models; smaller coder models stretch it further.
+CodePilot itself is free and open source, and several supported remote providers offer **free, rate-limited developer tiers** (such as **Groq**, **OpenRouter** free models like `openrouter/free`, and **Google Gemini**). **Hugging Face free accounts have `$0` monthly Inference Provider credits** — live Hugging Face inference now requires a PRO plan (`$2.00`/mo included credits) or pre-paid credits. None of these free tiers are unlimited: when daily quotas or rate limits run out, CodePilot reports a `quota` or `rate_limit` error cleanly.
 
 ## Privacy
-Your prompts and the file excerpts the agent reads are sent to Hugging Face and the underlying inference provider. `.env` files, private keys and credential files are never read or sent, and detected secrets are redacted, but do not use CodePilot on code you may not share with a third party.
+Your prompts and the file excerpts the agent reads are sent to the configured remote provider (Groq, OpenRouter, Google Gemini, Hugging Face, or your custom `https://` OpenAI-compatible host). Some free developer tiers may log prompts or use data to improve models — review your chosen provider's terms before use. `.env` files, private keys and credential files are never read or sent, and detected secrets are redacted, but do not use CodePilot on code you may not share with a third party.
 
 ## Install
 Requires Python 3.12+ and Git (optional: ripgrep, Docker).
@@ -31,20 +31,23 @@ codepilot setup
 ```
 Or use `scripts/install.ps1` / `scripts/install.sh`. To use `codepilot` from any folder, install with `pipx install .`, or run `.\scripts\setup_profile.ps1` on Windows PowerShell. If Windows Application Control blocks `.venv\Scripts\codepilot.exe`, invoke the CLI via `.\.venv\Scripts\python.exe -m codepilot`.
 
-## Hugging Face setup
-1. Create an account at huggingface.co.
-2. Create a **fine-grained token** with *Make calls to Inference Providers*: `https://huggingface.co/settings/tokens/new?preset=inference`.
-3. Run `codepilot setup`, paste the token (input hidden) and choose an open model. Model ids come from the live hub listing (`codepilot models --search qwen`, filtering out gated models by default; pass `--include-gated` to see gated models). Availability varies by account and provider. Tool-calling support differs per model: CodePilot learns it by observation and otherwise falls back to a validated JSON protocol.
+## Provider setup
+1. Pick a remote provider (free tiers available on **Groq**, **OpenRouter**, and **Google Gemini**; **Hugging Face** requires PRO or pre-paid credits; or bring any remote `https://` **OpenAI-compatible** endpoint):
+   - **Groq**: `https://console.groq.com/keys` (`GROQ_API_KEY`, default `llama-3.3-70b-versatile`)
+   - **OpenRouter**: `https://openrouter.ai/keys` (`OPENROUTER_API_KEY`, default `openrouter/free`, prioritizes `:free` models)
+   - **Gemini**: `https://aistudio.google.com/apikey` (`GEMINI_API_KEY`, default `gemini-2.5-flash`)
+   - **Hugging Face**: `https://huggingface.co/settings/tokens/new?preset=inference` (`HF_TOKEN`, requires *Make calls to Inference Providers* + PRO or pre-paid credits)
+2. Run `codepilot setup` (or `python -m codepilot setup`), pick your provider, paste your API key (input hidden), and pick a model. Model ids are queried live (`codepilot models`; for Hugging Face, use `--search` and optional `--include-gated`). Tool-calling support differs per model: CodePilot learns it by observation and otherwise falls back to a validated JSON protocol.
 
-Environment overrides: `HF_TOKEN`, `HF_MODEL`, `HF_PROVIDER` (see `.env.example`).
+Environment overrides: `CODEPILOT_PROVIDER`, `CODEPILOT_MODEL`, `CODEPILOT_BASE_URL`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY` / `CODEPILOT_API_KEY`, `HF_TOKEN`, `HF_MODEL`, `HF_PROVIDER` (see `.env.example`).
 
 ## Usage
 ```bash
 cd your-project
 codepilot                       # interactive (or: python -m codepilot)
 codepilot -p "run the tests and fix failures"   # one-shot
-codepilot --model Qwen/Qwen3-Coder-30B-A3B-Instruct --mode safe
-codepilot setup | init | models [--search Q] [--include-gated] | config | config-set KEY VAL | config-reset | doctor | history [--delete ID] | history-clear | --version
+codepilot --provider groq --model llama-3.3-70b-versatile --mode safe
+codepilot setup | init | models [--search Q] [--include-gated] | config | config-set KEY VAL | config-reset | doctor [--offline] | history [--delete ID] | history-clear | --version
 ```
 Slash commands: `/help /init /ask /plan /edit /create /fix /refactor /explain /search /test /run /model /models /context /diff /undo /checkpoint /restore /history /resume /compact /clear /export /permissions /exit` (aliases in `/help`). Anything else is a natural-language task.
 
@@ -73,7 +76,7 @@ python scripts/check_secrets.py
 Documentation:
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — module layout, agent loop, editing and undo
 - [docs/SECURITY.md](docs/SECURITY.md) — threat model, controls, and optional Docker sandbox
-- [docs/PROVIDERS.md](docs/PROVIDERS.md) — Hugging Face Inference Providers, free credits, fallback protocol
+- [docs/PROVIDERS.md](docs/PROVIDERS.md) — Groq, OpenRouter, Gemini, Hugging Face, custom HTTPS endpoints, fallback protocol
 - [docs/CONFIGURATION.md](docs/CONFIGURATION.md) — precedence, settings reference, storage paths
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) — setup, tests, secret scanner, contributing workflow
 
@@ -81,4 +84,4 @@ Documentation:
 - No tree-sitter integration: symbol discovery uses `ast` (Python) and regexes elsewhere.
 - Streaming Markdown rendering needs a real terminal; piped output is plain text.
 - Token counts are estimates (chars/4) used only for budgeting.
-- Live Hugging Face behaviour (model availability, tool-call quirks) requires your own `HF_TOKEN` and was not executed against the live API during automated offline CI/local testing (`tests/integration/test_live_hf.py` is opt-in via `CODEPILOT_LIVE=1`).
+- Live provider API behaviour (model availability, free-tier quotas, tool-call quirks) requires your own API key and was not executed against live APIs during automated offline CI/local testing (`tests/integration/test_live_hf.py` is opt-in via `CODEPILOT_LIVE=1`).

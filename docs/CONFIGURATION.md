@@ -4,11 +4,13 @@ CodePilot keeps user credentials, global defaults, session databases, and per-pr
 
 ## Precedence Order (Highest to Lowest)
 
-1. **CLI flags**: `--model`, `--mode`, `--workspace`, `--no-history`
-2. **Project config**: `<workspace>/.codepilot/config.json` (allow-listed safe keys only)
-3. **Environment variables**: `HF_TOKEN`, `HF_MODEL`, `HF_PROVIDER`, `CODEPILOT_MODE`, `CODEPILOT_HOME`
+1. **CLI flags**: `--provider`, `--model`, `--mode`, `--workspace`, `--resume`, `--no-history`
+2. **Project config**: `<workspace>/.codepilot/config.json` (allow-listed safe keys only; never `provider` or `base_url`)
+3. **Environment variables**: `CODEPILOT_PROVIDER`, `CODEPILOT_BASE_URL`, `CODEPILOT_MODEL`, provider API keys (`GROQ_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `HF_TOKEN`, `OPENAI_API_KEY`, `CODEPILOT_API_KEY`), `HF_MODEL`, `HF_PROVIDER`, `CODEPILOT_MODE`, `CODEPILOT_HOME`
 4. **Global config**: `<config_dir>/config.json`
 5. **Built-in defaults** (`codepilot/config.py`)
+
+When `provider` is overridden via CLI (`--provider`) or `CODEPILOT_PROVIDER` without an explicit model override (`--model`, `CODEPILOT_MODEL`, `HF_MODEL`, or project `model`), `load_settings()` automatically switches to that provider's preset default model when available.
 
 ## Storage Locations
 
@@ -21,7 +23,7 @@ CodePilot uses `platformdirs` to store user data outside any Git repository:
 
 Files stored there:
 - `config.json` — global non-secret settings
-- `.env` — saved `HF_TOKEN` (written atomically with restrictive `0600` permissions where supported)
+- `.env` — saved provider API keys (`GROQ_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `HF_TOKEN`, `OPENAI_API_KEY`, `CODEPILOT_API_KEY`; existing keys are preserved across updates and written atomically with restrictive `0600` permissions where supported)
 - `sessions.sqlite3` — redacted local conversation history
 - `model_capabilities.json` — observed model tool-calling support
 - `workspaces/<sha1>/` — per-workspace transaction backups (`transactions/`), checkpoints (`checkpoints.json`), and audit log (`audit.log`)
@@ -30,15 +32,16 @@ Run `codepilot config` to inspect the exact paths and effective settings (tokens
 
 Manage global settings from the CLI:
 - `codepilot config-set <key> <value>` — validate, coerce, and persist a key in `config.json` (credentials and workspace cannot be modified here).
-- `codepilot config-reset [--yes]` — reset `config.json` to built-in defaults (preserves your saved `HF_TOKEN`).
+- `codepilot config-reset [--yes]` — reset `config.json` to built-in defaults (preserves your saved API keys in `.env`).
 - `codepilot history --delete <id>` — delete a specific saved session by ID or prefix.
 
 ## Global Configuration Keys (`config.json`)
 
 | Key | Default | Description |
 |---|---|---|
-| `provider` | `"huggingface"` | AI provider backend |
-| `model` | `"Qwen/Qwen2.5-Coder-32B-Instruct"` | Default model ID |
+| `provider` | `"huggingface"` | AI provider backend (`groq`, `openrouter`, `gemini`, `huggingface`, `openai-compatible`) |
+| `base_url` | `""` | Custom remote `https://` base URL for `openai-compatible` (validated via `validate_remote_base_url()`; localhost/loopback rejected) |
+| `model` | `"Qwen/Qwen2.5-Coder-32B-Instruct"` | Default model ID (switches to provider preset default when `provider` changes without explicit `model`) |
 | `hf_provider` | `"auto"` | Specific HF inference partner (e.g. `together`, `novita`, `hf-inference`, or `auto`) |
 | `mode` | `"developer"` | Permission mode (`safe`, `developer`, `custom`) |
 | `max_iterations` | `25` | Maximum agent reasoning steps per task (clamped 1..200) |
@@ -61,7 +64,7 @@ Manage global settings from the CLI:
 
 ## Untrusted Project Config (`.codepilot/config.json`)
 
-Because cloned repositories are untrusted, `<workspace>/.codepilot/config.json` may **only** override `PROJECT_SAFE_KEYS`:
+Because cloned repositories are untrusted, `<workspace>/.codepilot/config.json` may **only** override `PROJECT_SAFE_KEYS` (never `provider`, `base_url`, permissions, or sandbox settings — preventing untrusted repositories from redirecting prompts or file excerpts to another endpoint):
 - `model`
 - `hf_provider`
 - `max_iterations`

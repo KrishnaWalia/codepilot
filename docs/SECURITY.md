@@ -20,7 +20,8 @@ CodePilot operates on local project directories and communicates with remote AI 
 
 ### 2. Sensitive File Exclusion & Secret Redaction (`codepilot/security/secrets.py`)
 - `.env` and `.env.*` (except safe templates like `.env.example`, `.env.sample`, `.env.template`, `.env.dist`), private keys (`*.pem`, `*.key`, `id_rsa*`, etc.), credential files (`credentials.json`, `.npmrc`, `.pypirc`, `.netrc`, `.git-credentials`), and `.ssh`/`.aws`/`.kube`/`.gnupg`/`.azure` directories are blocked from reading, context indexing, search, and diffs.
-- `redact()` scrubs registered tokens (including `HF_TOKEN`) and common key/token/bearer/assignment patterns from:
+- Multi-provider API credentials (`HF_TOKEN`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY`, `CODEPILOT_API_KEY`) are stored in the user config directory `.env` with `0600` permissions (never in SQLite or workspace files) and preserved across single-key updates.
+- `redact()` scrubs registered tokens and provider key patterns (`hf_...`, `gsk_...`, `sk-or-v1-...`, `AIza...`, `sk-...`, Bearer headers, and secret assignments) from:
   - Outgoing provider messages
   - Tool outputs before returning to the model
   - SQLite conversation history
@@ -40,7 +41,8 @@ CodePilot operates on local project directories and communicates with remote AI 
 - **Custom mode (`custom`)**: per-category `allow` / `ask` / `deny` configured by the user.
 - **Hard invariants**:
   - The AI model has no tool to modify permissions or policy.
-  - Repository `.codepilot/config.json` is restricted to a harmless allow-list (`PROJECT_SAFE_KEYS`) and cannot enable auto-approvals, trust commands, or alter sandbox settings.
+  - Remote-only inference: `validate_remote_base_url()` enforces `https://` on custom `base_url` endpoints and rejects `localhost`, `127.0.0.1`, `::1`, `0.0.0.0`, `*.localhost`, and loopback addresses.
+  - Repository `.codepilot/config.json` is restricted to a harmless allow-list (`PROJECT_SAFE_KEYS`) and cannot override `provider` or `base_url` (preventing untrusted repositories from redirecting prompts or file excerpts to an attacker endpoint), nor enable auto-approvals, trust commands, or alter sandbox settings.
   - Dangerous commands (`rm -rf`, `git reset --hard`, `curl ... | sh`, `sudo`, disk formatting, etc.) and `delete` operations always prompt explicitly and never allow "always this session" grants.
   - Unknown categories fail closed (`deny`).
 

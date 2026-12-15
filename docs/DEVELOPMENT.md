@@ -33,12 +33,14 @@ pytest -v
 ```
 
 Test layout:
-- `tests/unit/test_core.py` — config precedence & CLI updates, permissions, HF provider stream/retry/errors/scopes/metadata, sessions, compaction, planner, schema validation fallback, logging redaction, secret scanner, hook installer
+- `tests/unit/test_core.py` — config precedence & CLI updates, multi-provider & `base_url` validation, permissions, HF provider stream/retry/errors/scopes/metadata, sessions, compaction, planner, schema validation fallback, logging redaction, secret scanner, hook installer
+- `tests/unit/test_openai_compat.py` — `OpenAICompatibleProvider` remote `https://` URL validation (localhost/loopback rejection), SSE streaming, retries/backoff, error classification, OpenRouter `:free` model prioritization, preset registry
 - `tests/unit/test_files_git_context.py` — file tools, near-match edit hints, conflict detection, undo, Git checkpoints, project/manifest/SQL/symbol/context engine
-- `tests/unit/test_cli.py` — Typer CLI commands, `python -m codepilot` entrypoint, and slash-command dispatch (`/resume`, `/checkpoint`, `/restore`, `/export`, etc.)
+- `tests/unit/test_cli.py` — Typer CLI commands, `python -m codepilot` entrypoint, multi-provider `setup`/`doctor`/`models`/`config`/`--provider`, and slash-command dispatch (`/resume`, `/checkpoint`, `/restore`, `/export`, etc.)
 - `tests/integration/test_agent.py` — multi-file agent loops, cumulative usage counters, command recovery, safe mode, loop detection, fallback JSON protocol, dev server lifecycle, timeouts
+- `tests/integration/test_openai_compat_agent.py` — end-to-end mocked HTTP `OpenAICompatibleProvider` agent flows (streaming multi-turn edit + verification, HTTP 400 structured JSON fallback)
 - `tests/integration/test_cli_e2e.py` — end-to-end `CliRunner` integration tests with stubbed provider
-- `tests/security/test_security.py` — path traversal, symlink escape, `.env`/secret blocking, malformed tool calls, prompt injection, Docker sandbox argv
+- `tests/security/test_security.py` — path traversal, symlink escape, `.env`/secret blocking, multi-provider key redaction (`gsk_...`, `sk-or-v1-...`, `AIza...`, `hf_...`), untrusted `.codepilot/config.json` `provider`/`base_url` blocking, malformed tool calls, prompt injection, Docker sandbox argv
 - `tests/integration/test_live_hf.py` — optional live check marked `@pytest.mark.live` (skipped unless `CODEPILOT_LIVE=1` and `HF_TOKEN` are set)
 
 Run live Hugging Face connectivity check manually:

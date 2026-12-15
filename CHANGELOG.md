@@ -1,11 +1,15 @@
 # Changelog
 
 ## 0.1.1 (2026-12-15)
+- Added zero-dependency OpenAI-compatible remote provider (`codepilot/providers/openai_compat.py`) via Python stdlib `urllib.request`, with presets for **Groq**, **OpenRouter** (prioritizing `:free` models), **Google Gemini**, and custom remote `https://` endpoints (`codepilot/providers/registry.py`).
+- Updated Hugging Face HTTP `402` diagnostics and documentation to reflect that Hugging Face free accounts receive `$0` monthly Inference Provider credits (PRO gives `$2.00`/mo or pre-paid credits).
+- Added multi-provider API key redaction (`gsk_...`, `sk-or-v1-...`, `AIza...`, `hf_...`), multi-key `.env` preservation (`save_secret` / `read_saved_secret`), `validate_remote_base_url()` blocking `http://` and localhost/loopback URLs, and protection keeping `provider` and `base_url` out of untrusted `.codepilot/config.json`.
+- Updated CLI (`setup`, `models`, `config`, `config-set`, `doctor`, `--provider`) and `AgentOrchestrator` for seamless multi-provider switching (`CODEPILOT_PROVIDER`, `CODEPILOT_BASE_URL`, `CODEPILOT_MODEL`, per-provider API keys).
 - Added `python -m codepilot` module entrypoint (`codepilot/__main__.py`) and `scripts/setup_profile.ps1` PowerShell profile helper.
 - Improved Hugging Face auth diagnostics (distinct 401, 403 permission, and gated-model messages with redacted Hub details), fine-grained `inference.*` token scope validation in `check_connection()`, non-gated default model discovery, `--search` / `--include-gated` flags on `models` and `/models`, and zero-credit `check_model()` Hub verification in `doctor`.
 - Added `config-set` and `config-reset` CLI commands, `history --delete`, and interactive `/resume`, `/checkpoint` (`/cp`), `/restore`, and `/export` slash commands.
 - Added `tomllib`-based dependency parsing for `pyproject.toml`, `Cargo.toml`, `requirements.txt`, and `go.mod`, SQL/script detection, near-match line hints on `edit_file` misses, and cumulative session usage counters in `/context`.
-- Added `scripts/install_hooks.py` pre-commit secret-scan hook installer and end-to-end CLI integration tests (`tests/integration/test_cli_e2e.py`).
+- Added `scripts/install_hooks.py` pre-commit secret-scan hook installer and mocked unit/agent/CLI end-to-end integration tests (`tests/unit/test_openai_compat.py`, `tests/integration/test_openai_compat_agent.py`, `tests/integration/test_cli_e2e.py`).
 
 ## 0.1.0 (2026-11-27)
 - Initial release of CodePilot CLI (`codepilot`).
