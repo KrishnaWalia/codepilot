@@ -509,5 +509,34 @@ def test_hf_list_models_search_param(monkeypatch):
     assert "search" not in seen_calls[1]
 
 
+def test_install_hooks_script(tmp_path):
+    script = Path(__file__).resolve().parents[2] / "scripts" / "install_hooks.py"
+
+    no_git = tmp_path / "plain"
+    no_git.mkdir()
+    r_nogit = subprocess.run([sys.executable, str(script), "--repo", str(no_git)], capture_output=True, text=True)
+    assert r_nogit.returncode == 1
+
+    repo = tmp_path / "repo"
+    (repo / ".git" / "hooks").mkdir(parents=True)
+    r_ok = subprocess.run([sys.executable, str(script), "--repo", str(repo)], capture_output=True, text=True)
+    assert r_ok.returncode == 0, r_ok.stderr
+    hook = repo / ".git" / "hooks" / "pre-commit"
+    assert "scripts/check_secrets.py --staged" in hook.read_text(encoding="utf-8")
+
+    # idempotent re-install
+    r_again = subprocess.run([sys.executable, str(script), "--repo", str(repo)], capture_output=True, text=True)
+    assert r_again.returncode == 0
+
+    # custom hook is protected unless --force is supplied
+    hook.write_text("#!/bin/sh\necho custom\n", encoding="utf-8")
+    r_block = subprocess.run([sys.executable, str(script), "--repo", str(repo)], capture_output=True, text=True)
+    assert r_block.returncode == 1 and "custom" in hook.read_text(encoding="utf-8")
+
+    r_force = subprocess.run([sys.executable, str(script), "--repo", str(repo), "--force"], capture_output=True, text=True)
+    assert r_force.returncode == 0 and "scripts/check_secrets.py --staged" in hook.read_text(encoding="utf-8")
+
+
+
 
 
