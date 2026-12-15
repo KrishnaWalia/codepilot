@@ -100,8 +100,15 @@ def cmd_model(ui: "Interface", arg: str) -> None:
 def cmd_models(ui: "Interface", arg: str) -> None:
     from ..utils.errors import ProviderError
     c = ui.display.console
+    tokens = arg.split()
+    include_gated = any(t in ("--all", "--include-gated") for t in tokens)
+    query = " ".join(t for t in tokens if t not in ("--all", "--include-gated")).strip() or None
     try:
-        models = ui.runtime.models.merge(ui.runtime.provider.list_models(30)) if ui.runtime.models else ui.runtime.provider.list_models(30)
+        try:
+            raw = ui.runtime.provider.list_models(30, include_gated=include_gated, search=query)
+        except TypeError:
+            raw = ui.runtime.provider.list_models(30)
+        models = ui.runtime.models.merge(raw) if ui.runtime.models else raw
     except ProviderError as exc:
         c.print(f"[red]{exc}[/]")
         return
@@ -261,7 +268,7 @@ COMMANDS: list[Command] = [
     Command("test", "/test [target]", "Run the project's tests", cmd_test, ("t",)),
     Command("run", "/run <command>", "Run a shell command (with approval)", cmd_run),
     Command("model", "/model [id]", "Show or switch model", cmd_model, ("m",)),
-    Command("models", "/models", "List discoverable models", cmd_models),
+    Command("models", "/models [search] [--all]", "List discoverable models (add --all for gated)", cmd_models),
     Command("context", "/context", "Show context usage", cmd_context, ("ctx",)),
     Command("diff", "/diff", "Show changes made by CodePilot", cmd_diff, ("d",)),
     Command("undo", "/undo [list|id]", "Undo CodePilot's last change set", cmd_undo, ("u",)),

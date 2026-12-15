@@ -195,7 +195,13 @@ class HuggingFaceProvider(Provider):
         return ChatResponse(getattr(msg, "content", None) or "", calls, usage, getattr(choice, "finish_reason", None))
 
     # ---- discovery / health -----------------------------------------------------------------
-    def list_models(self, limit: int = 25, *, include_gated: bool = False) -> list[ModelInfo]:
+    def list_models(
+        self,
+        limit: int = 25,
+        *,
+        include_gated: bool = False,
+        search: str | None = None,
+    ) -> list[ModelInfo]:
         try:
             from huggingface_hub import HfApi
             api = HfApi(token=self._token)
@@ -207,6 +213,8 @@ class HuggingFaceProvider(Provider):
             }
             if not include_gated:
                 kwargs["gated"] = False
+            if search and search.strip():
+                kwargs["search"] = search.strip()
             models = api.list_models(**kwargs)
             return [ModelInfo(m.id, "huggingface", availability="live") for m in models]
         except Exception as exc:  # noqa: BLE001

@@ -131,7 +131,11 @@ def init(workspace: Optional[Path] = typer.Option(None, "--workspace", "-w")) ->
 
 
 @app.command()
-def models(limit: int = typer.Option(25, "--limit", "-n")) -> None:
+def models(
+    limit: int = typer.Option(25, "--limit", "-n", help="Maximum number of models to list."),
+    search: Optional[str] = typer.Option(None, "--search", "-s", help="Filter models by search query."),
+    include_gated: bool = typer.Option(False, "--include-gated", help="Include gated models requiring license approval."),
+) -> None:
     """Show the configured model and discoverable hosted models."""
     settings = load_settings(Path.cwd())
     console.print(f"Configured model: [bold]{settings.model}[/]")
@@ -141,7 +145,11 @@ def models(limit: int = typer.Option(25, "--limit", "-n")) -> None:
     from ..providers.registry import ModelRegistry
     provider = create_provider(settings.provider, token=settings.token, model=settings.model)
     try:
-        found = ModelRegistry(store.data_dir() / "model_capabilities.json").merge(provider.list_models(limit))
+        try:
+            raw = provider.list_models(limit, include_gated=include_gated, search=search)
+        except TypeError:
+            raw = provider.list_models(limit)
+        found = ModelRegistry(store.data_dir() / "model_capabilities.json").merge(raw)
     except ProviderError as exc:
         console.print(f"[red]{exc}[/]")
         raise typer.Exit(1)

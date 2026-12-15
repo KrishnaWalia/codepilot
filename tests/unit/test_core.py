@@ -467,4 +467,28 @@ def test_hf_check_model_metadata(monkeypatch):
     assert not ok and "not found" in msg.lower()
 
 
+def test_hf_list_models_search_param(monkeypatch):
+    import huggingface_hub
+
+    seen_calls = []
+
+    class StubApi:
+        def __init__(self, token=None):
+            self.token = token
+
+        def list_models(self, **kwargs):
+            seen_calls.append(kwargs)
+            return [SimpleNamespace(id="Qwen/Qwen3-Coder-30B-A3B-Instruct")]
+
+    monkeypatch.setattr(huggingface_hub, "HfApi", StubApi)
+    p = HuggingFaceProvider("hf_x_token_value_123456789", "m/x", client=FakeClient([]))
+
+    p.list_models(limit=15, search="  qwen  ")
+    assert seen_calls[0]["search"] == "qwen" and seen_calls[0]["gated"] is False
+
+    p.list_models(limit=15, search="   ")
+    assert "search" not in seen_calls[1]
+
+
+
 
