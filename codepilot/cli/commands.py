@@ -112,7 +112,7 @@ def cmd_models(ui: "Interface", arg: str) -> None:
     except ProviderError as exc:
         c.print(f"[red]{exc}[/]")
         return
-    t = Table(title="Models served by Hugging Face Inference Providers (trending)")
+    t = Table(title=f"Models served by {ui.runtime.provider.name}")
     for col in ("Model", "Tool calling (observed)", "Availability"):
         t.add_column(col)
     for m in models:

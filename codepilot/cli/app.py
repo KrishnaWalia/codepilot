@@ -14,8 +14,8 @@ from rich.console import Console
 from rich.table import Table
 
 from .. import __version__
-from ..config import DEFAULT_MODEL, load_settings, reset_global, save_global, set_global_key
-from ..providers.registry import create_provider
+from ..config import DEFAULT_MODEL, load_settings, provider_env_var, reset_global, save_global, set_global_key
+from ..providers.registry import PROVIDER_PRESETS, PROVIDERS, create_provider
 from ..storage import settings as store
 from ..storage.sessions import SessionStore
 from ..utils.errors import CodePilotError, ProviderError
@@ -25,7 +25,7 @@ from .display import Display
 configure_logging()
 
 app = typer.Typer(add_completion=False, help="CodePilot - an autonomous AI coding agent for your terminal "
-                  "(remote Hugging Face inference; no local models).", context_settings={"help_option_names": ["-h", "--help"]})
+                  "(remote AI inference; no local models).", context_settings={"help_option_names": ["-h", "--help"]})
 console = Console()
 
 
@@ -39,6 +39,7 @@ def _version(value: bool) -> None:
 def main(
     ctx: typer.Context,
     version: bool = typer.Option(False, "--version", "-V", callback=_version, is_eager=True, help="Show version."),
+    provider: Optional[str] = typer.Option(None, "--provider", help="AI provider: groq | openrouter | gemini | huggingface | openai-compatible."),
     model: Optional[str] = typer.Option(None, "--model", "-m", help="Model id to use (overrides config)."),
     mode: Optional[str] = typer.Option(None, "--mode", help="Permission mode: safe | developer | custom."),
     workspace: Optional[Path] = typer.Option(None, "--workspace", "-w", help="Project directory (default: cwd)."),
@@ -47,16 +48,20 @@ def main(
     no_history: bool = typer.Option(False, "--no-history", help="Do not persist this session."),
 ) -> None:
     if ctx.invoked_subcommand is not None:
-        ctx.obj = {"model": model, "workspace": workspace}
+        ctx.obj = {"model": model, "workspace": workspace, "provider": provider}
         return
+    if provider and provider not in PROVIDERS:
+        console.print(f"[red]--provider must be one of: {', '.join(PROVIDERS)}[/]")
+        raise typer.Exit(2)
     if mode and mode not in ("safe", "developer", "custom"):
         console.print("[red]--mode must be safe, developer or custom[/]")
         raise typer.Exit(2)
-    settings = load_settings(workspace or Path.cwd(), model=model, mode=mode,
+    settings = load_settings(workspace or Path.cwd(), provider=provider, model=model, mode=mode,
                              persistence=False if no_history else None)
     if not settings.token:
-        console.print("[yellow]No Hugging Face token configured.[/] Run [bold]codepilot setup[/bold] "
-                      "(or set HF_TOKEN).")
+        env_var = provider_env_var(settings.provider)
+        console.print(f"[yellow]No API key configured for provider '{settings.provider}'.[/] "
+                      f"Run [bold]codepilot setup[/bold] (or set {env_var}).")
         raise typer.Exit(1)
     from .interface import Interface
     try:
@@ -73,47 +78,81 @@ def main(
 
 @app.command()
 def setup() -> None:
-    """Configure your own Hugging Face token and default model."""
+    """Configure your remote AI provider, API key, and default model."""
     console.print("[bold cyan]CodePilot setup[/]\n"
-                  "CodePilot sends your prompts and selected project context to Hugging Face Inference Providers.\n"
-                  "No model is downloaded or run on this machine. Free usage is limited by monthly credits and\n"
-                  "provider rate limits; it is not unlimited.\n"
-                  "Create a fine-grained token with 'Make calls to Inference Providers' permission:\n"
-                  "https://huggingface.co/settings/tokens/new?preset=inference\n")
-    env_token = os.environ.get("HF_TOKEN", "").strip()
-    if env_token and typer.confirm("Use HF_TOKEN from the environment?", default=False):
+                  "CodePilot sends prompts and selected workspace context to a remote API provider.\n"
+                  "No model is downloaded or run locally.\n")
+    pt = Table(title="Remote AI Providers")
+    pt.add_column("#")
+    pt.add_column("Provider")
+    pt.add_column("Notes")
+    for idx, pname in enumerate(PROVIDERS, 1):
+        pt.add_row(str(idx), pname, PROVIDER_PRESETS[pname]["note"])
+    console.print(pt)
+    p_choice = typer.prompt("Pick a provider number or name", default="1").strip()
+    if p_choice.isdigit() and 1 <= int(p_choice) <= len(PROVIDERS):
+        chosen_provider = PROVIDERS[int(p_choice) - 1]
+    elif p_choice in PROVIDER_PRESETS:
+        chosen_provider = p_choice
+    else:
+        console.print(f"[red]Unknown provider '{p_choice}'.[/]")
+        raise typer.Exit(2)
+
+    preset = PROVIDER_PRESETS[chosen_provider]
+    base_url = str(preset["base_url"])
+    if chosen_provider == "openai-compatible":
+        from ..providers.openai_compat import validate_remote_base_url
+        while True:
+            raw_url = typer.prompt("Remote OpenAI-compatible HTTPS base URL (e.g. https://api.example.com/v1)").strip()
+            try:
+                base_url = validate_remote_base_url(raw_url)
+                break
+            except ValueError as exc:
+                console.print(f"[red]{exc}[/]")
+
+    env_var = str(preset["env_var"])
+    if preset["signup_url"]:
+        console.print(f"\nGet an API key for [bold]{chosen_provider}[/] at: {preset['signup_url']}\n")
+    env_token = os.environ.get(env_var, "").strip()
+    if env_token and typer.confirm(f"Use {env_var} from the environment?", default=False):
         token = env_token
     else:
-        token = typer.prompt("Hugging Face token (input hidden)", hide_input=True).strip()
+        token = typer.prompt(f"{chosen_provider} API key ({env_var}, input hidden)", hide_input=True).strip()
     if not token:
-        console.print("[red]No token entered.[/]")
+        console.print("[red]No API key entered.[/]")
         raise typer.Exit(1)
-    provider = create_provider("huggingface", token=token, model=DEFAULT_MODEL)
-    ok, msg = provider.check_connection()
+
+    default_model = str(preset["default_model"] or DEFAULT_MODEL)
+    provider_obj = create_provider(chosen_provider, token=token, model=default_model, base_url=base_url)
+    ok, msg = provider_obj.check_connection()
     if ok:
         console.print(f"[green]{msg}[/]")
     else:
-        console.print(f"[yellow]Could not validate the token right now:[/] {msg}")
+        console.print(f"[yellow]Could not validate the key right now:[/] {msg}")
         if not typer.confirm("Save it anyway?", default=False):
             raise typer.Exit(1)
-    model = DEFAULT_MODEL
+
     try:
-        found = provider.list_models(15)
+        found = provider_obj.list_models(15)
     except ProviderError:
         found = []
     if found:
-        t = Table(title="Available hosted models (trending)")
+        t = Table(title=f"Available models on {chosen_provider}")
         t.add_column("#")
         t.add_column("Model")
         for i, m in enumerate(found, 1):
             t.add_row(str(i), m.id)
         console.print(t)
-    choice = typer.prompt("Pick a number, or type a model id", default=found[0].id if found else DEFAULT_MODEL)
+    suggested = found[0].id if found else default_model
+    choice = typer.prompt("Pick a number, or type a model id", default=suggested)
     model = found[int(choice) - 1].id if choice.isdigit() and 1 <= int(choice) <= len(found) else choice.strip()
-    path = store.save_token(token)
-    save_global(model=model)
-    console.print(f"[green]Saved.[/] Token stored in {path} (restrictive permissions where the OS supports it). "
-                  f"Model: [bold]{model}[/]\nNever commit this file. Run [bold]codepilot[/bold] in a project folder.")
+
+    path = store.save_secret(env_var, token)
+    save_global(provider=chosen_provider, model=model, base_url=base_url if chosen_provider == "openai-compatible" else "")
+    console.print(f"[green]Saved.[/] Credential ({env_var}) stored in {path} "
+                  "(restrictive permissions where supported). "
+                  f"Provider: [bold]{chosen_provider}[/], Model: [bold]{model}[/]\n"
+                  "Never commit this file. Run [bold]codepilot[/bold] in a project folder.")
 
 
 @app.command()
@@ -143,7 +182,7 @@ def models(
         console.print("[yellow]No token; run `codepilot setup` to discover models.[/]")
         raise typer.Exit(1)
     from ..providers.registry import ModelRegistry
-    provider = create_provider(settings.provider, token=settings.token, model=settings.model)
+    provider = create_provider(settings.provider, token=settings.token, model=settings.model, base_url=settings.base_url)
     try:
         try:
             raw = provider.list_models(limit, include_gated=include_gated, search=search)
@@ -153,7 +192,7 @@ def models(
     except ProviderError as exc:
         console.print(f"[red]{exc}[/]")
         raise typer.Exit(1)
-    t = Table(title="Hugging Face Inference Providers: text-generation models")
+    t = Table(title=f"{settings.provider}: text-generation models")
     for col in ("Model", "Tool calling (observed)", "Availability"):
         t.add_column(col)
     for m in found:
@@ -172,7 +211,15 @@ def config() -> None:
     for k, v in s.public_dict().items():
         t.add_row(k, str(v))
     console.print(t)
-    src = "environment" if os.environ.get("HF_TOKEN") else ("saved file" if store.read_saved_token() else "none")
+    env_var = provider_env_var(s.provider)
+    src = "none"
+    for var in ([env_var, "CODEPILOT_API_KEY"] if s.provider == "openai-compatible" else [env_var]):
+        if os.environ.get(var):
+            src = f"environment ({var})"
+            break
+        if store.read_saved_secret(var):
+            src = f"saved file ({var})"
+            break
     console.print(f"Token source: {src}")
     console.print(f"Global config: {store.global_config_path()}\nData dir: {store.data_dir()}\n"
                   f"Project config (allow-listed keys only): {store.project_config_path(Path.cwd())}")
@@ -227,7 +274,9 @@ def doctor(offline: bool = typer.Option(False, "--offline", help="Skip the netwo
     add("local AI libraries", None, ("present in env but unused: " + ", ".join(local_ai)) if local_ai
         else "none installed (all inference is remote)")
     s = load_settings(Path.cwd())
-    add("HF token", bool(s.token), "configured" if s.token else "missing - run `codepilot setup`")
+    env_var = provider_env_var(s.provider)
+    add("provider", None, s.provider + (f" ({s.base_url})" if s.base_url else ""))
+    add(f"{s.provider} API key ({env_var})", bool(s.token), "configured" if s.token else "missing - run `codepilot setup`")
     add("model", None, s.model)
     try:
         store.config_dir()
@@ -236,11 +285,11 @@ def doctor(offline: bool = typer.Option(False, "--offline", help="Skip the netwo
     except OSError as exc:
         add("storage dirs writable", False, str(exc))
     if s.token and not offline:
-        provider = create_provider("huggingface", token=s.token, model=s.model)
-        ok, msg = provider.check_connection()
-        add("Hugging Face API", ok, msg)
+        provider_obj = create_provider(s.provider, token=s.token, model=s.model, base_url=s.base_url)
+        ok, msg = provider_obj.check_connection()
+        add(f"{s.provider} API", ok, msg)
         if ok:
-            m_ok, m_msg = provider.check_model()
+            m_ok, m_msg = provider_obj.check_model()
             add("model availability", m_ok, m_msg)
     t = Table(title="codepilot doctor")
     for col in ("Check", "Status", "Details"):

@@ -157,6 +157,21 @@ def test_export_transcript_redacts_and_respects_safe_mode(make_runtime, ws):
     assert "acknowledged" in text and "hf_abcdef" not in text and "[REDACTED]" in text
 
 
+def test_provider_cli_flag_and_config_display(monkeypatch):
+    r_missing = runner.invoke(app, ["--provider", "groq"])
+    assert r_missing.exit_code == 1 and "groq" in r_missing.output and "GROQ_API_KEY" in r_missing.output
+
+    r_bad = runner.invoke(app, ["--provider", "unknown-prov"])
+    assert r_bad.exit_code == 2
+
+    monkeypatch.setenv("CODEPILOT_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_secret_cli_value_1234567890")
+    r_cfg = runner.invoke(app, ["config"])
+    assert r_cfg.exit_code == 0 and "groq" in r_cfg.output and "GROQ_API_KEY" in r_cfg.output
+    assert "gsk_secret_cli" not in r_cfg.output
+
+
+
 
 
 

@@ -106,3 +106,12 @@ def test_cli_history_list_and_delete(ws, monkeypatch):
     store2 = SessionStore(store_paths.data_dir() / "sessions.sqlite3")
     assert store2.list() == []
     store2.close()
+
+
+def test_cli_doctor_offline_with_groq_provider(monkeypatch):
+    monkeypatch.setenv("CODEPILOT_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_e2e_groq_value_1234567890")
+    r = runner.invoke(cli_app.app, ["doctor", "--offline"])
+    assert r.exit_code == 0, r.output
+    assert "groq API key (GROQ_API_KEY)" in r.output and "llama-3.3-70b-versatile" in r.output
+
