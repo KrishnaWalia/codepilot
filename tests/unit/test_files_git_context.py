@@ -212,3 +212,22 @@ def test_scanner_skips_ignored_and_sensitive(ws):
     (ws / "ok.py").write_text("")
     scan = scan_workspace(WorkspaceGuard(ws))
     assert [f.rel for f in scan.files] == ["ok.py"] and scan.sensitive_skipped == 1
+
+
+def test_project_detection_rust_go_sql_and_scripts(ws):
+    (ws / "Cargo.toml").write_text('[package]\nname = "demo"\n[dependencies]\nserde = "1.0"\ntokio = { version = "1", features = ["full"] }\n', encoding="utf-8")
+    (ws / "go.mod").write_text("module example.com/app\n\nrequire (\n\tgithub.com/gin-gonic/gin v1.9.1\n)\n", encoding="utf-8")
+    (ws / "pyproject.toml").write_text('[project]\nname = "x"\ndependencies = ["httpx>=0.27", "pydantic>=2.0"]\n[project.scripts]\ncli = "x:main"\n', encoding="utf-8")
+    (ws / "requirements.txt").write_text("# comment\nrequests==2.32.0\n-r dev.txt\n", encoding="utf-8")
+    (ws / "schema.sql").write_text("CREATE TABLE users (id INT);\n", encoding="utf-8")
+    (ws / "start.bat").write_text("@echo off\n", encoding="utf-8")
+
+    info = detect_project(WorkspaceGuard(ws))
+    assert {"Rust (Cargo)", "Go modules"} <= set(info.frameworks)
+    assert set(info.dependencies["Cargo.toml"]) == {"serde", "tokio"}
+    assert info.dependencies["go.mod"] == ["github.com/gin-gonic/gin"]
+    assert set(info.dependencies["pyproject.toml"]) == {"httpx", "pydantic"}
+    assert info.dependencies["requirements.txt"] == ["requests"]
+    assert info.scripts["cli"] == "x:main" and info.scripts["start.bat"] == "script file"
+    assert any("schema.sql" in d for d in info.database)
+

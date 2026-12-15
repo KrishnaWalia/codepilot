@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -88,6 +89,79 @@ def _read_small(path: Path, limit: int = 200_000) -> str:
         return ""
 
 
+def _pkg_name(spec: str) -> str:
+    return re.split(r"[<>=!~;\[\s@]", spec.strip(), maxsplit=1)[0].strip()
+
+
+def _parse_pyproject(text: str) -> tuple[list[str], dict[str, str]]:
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return [], {}
+    proj = data.get("project") if isinstance(data.get("project"), dict) else {}
+    deps: list[str] = []
+    for raw in proj.get("dependencies") or []:
+        if isinstance(raw, str) and (name := _pkg_name(raw)):
+            deps.append(name)
+    opt = proj.get("optional-dependencies")
+    if isinstance(opt, dict):
+        for group in opt.values():
+            if isinstance(group, list):
+                for raw in group:
+                    if isinstance(raw, str) and (name := _pkg_name(raw)):
+                        deps.append(name)
+    scripts: dict[str, str] = {}
+    if isinstance(proj.get("scripts"), dict):
+        scripts = {str(k): str(v) for k, v in proj["scripts"].items()}
+    return list(dict.fromkeys(deps))[:80], scripts
+
+
+def _parse_requirements(text: str) -> list[str]:
+    deps: list[str] = []
+    for line in text.splitlines():
+        line = line.split("#", 1)[0].strip()
+        if not line or line.startswith("-"):
+            continue
+        if name := _pkg_name(line):
+            deps.append(name)
+    return list(dict.fromkeys(deps))[:80]
+
+
+def _parse_cargo(text: str) -> list[str]:
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return []
+    deps: list[str] = []
+    for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+        tbl = data.get(section)
+        if isinstance(tbl, dict):
+            deps.extend(str(k) for k in tbl)
+    return list(dict.fromkeys(deps))[:80]
+
+
+def _parse_gomod(text: str) -> list[str]:
+    deps: list[str] = []
+    in_block = False
+    for raw in text.splitlines():
+        line = raw.split("//", 1)[0].strip()
+        if not line:
+            continue
+        if line.startswith("require ("):
+            in_block = True
+            continue
+        if in_block:
+            if line == ")":
+                in_block = False
+                continue
+            deps.append(line.split()[0])
+        elif line.startswith("require "):
+            rest = line[len("require "):].strip()
+            if rest and not rest.startswith("("):
+                deps.append(rest.split()[0])
+    return list(dict.fromkeys(deps))[:80]
+
+
 def detect_project(guard: WorkspaceGuard, scan: ScanResult | None = None) -> ProjectInfo:
     scan = scan or scan_workspace(guard)
     root = guard.root
@@ -124,11 +198,14 @@ def detect_project(guard: WorkspaceGuard, scan: ScanResult | None = None) -> Pro
             low = text.lower()
             found = [lbl for k, lbl in PY_FRAMEWORKS.items() if re.search(rf"(?<![\w-]){k}(?![\w])", low)]
             frameworks += found
-            info.dependencies[rel] = found
             if base == "pyproject.toml":
-                for m in re.finditer(r'^\s*([\w-]+)\s*=\s*"([^"]+)"\s*$', text.split("[project.scripts]")[-1][:600], re.M) \
-                        if "[project.scripts]" in text else []:
-                    info.scripts[m.group(1)] = m.group(2)
+                parsed_deps, parsed_scripts = _parse_pyproject(text)
+                info.dependencies[rel] = parsed_deps or found
+                info.scripts.update(parsed_scripts)
+            elif base == "requirements.txt":
+                info.dependencies[rel] = _parse_requirements(text) or found
+            else:
+                info.dependencies[rel] = found
         elif base == "composer.json":
             frameworks.append("PHP (Composer)")
         elif base in ("pom.xml", "build.gradle", "build.gradle.kts"):
@@ -137,8 +214,14 @@ def detect_project(guard: WorkspaceGuard, scan: ScanResult | None = None) -> Pro
                 frameworks.append("Spring")
         elif base == "Cargo.toml":
             frameworks.append("Rust (Cargo)")
+            crates = _parse_cargo(text)
+            if crates:
+                info.dependencies[rel] = crates
         elif base == "go.mod":
             frameworks.append("Go modules")
+            mods = _parse_gomod(text)
+            if mods:
+                info.dependencies[rel] = mods
     if "manage.py" in rels and "Django" not in frameworks:
         frameworks.append("Django")
     if any(r.endswith(("CMakeLists.txt",)) for r in rels):
@@ -171,12 +254,18 @@ def detect_project(guard: WorkspaceGuard, scan: ScanResult | None = None) -> Pro
                     info.database.append(db)
         if base.endswith((".tsx", ".jsx", ".vue", ".svelte")) and base[:1].isupper() and len(info.components) < 40:
             info.components.append(r)
+        if base.lower().endswith((".bat", ".cmd", ".ps1", ".sh")) and (r.count("/") == 0 or r.startswith("scripts/")):
+            info.scripts.setdefault(r, "script file")
         if base in INSTRUCTION_FILES and r.count("/") == 0:
             info.instruction_files.append(r)
         # Next.js style routes
         m = re.match(r"(?:src/)?(?:app|pages)/api/(.+?)(?:/route)?\.(?:ts|js|tsx|jsx)$", r)
         if m:
             info.api_routes.append("/api/" + m.group(1))
+    sql_files = [r for r in sorted(rels) if r.lower().endswith(".sql")]
+    if sql_files:
+        preview = ", ".join(sql_files[:3]) + ("..." if len(sql_files) > 3 else "")
+        info.database.append(f"SQL ({len(sql_files)} file(s): {preview})")
     # code-based routes (bounded)
     for f in scan.files[:600]:
         if len(info.api_routes) >= 40:
