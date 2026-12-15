@@ -70,6 +70,10 @@ class Provider(ABC):
     def check_connection(self) -> tuple[bool, str]:
         """Validate credentials without sending project data."""
 
+    def check_model(self, model: str | None = None) -> tuple[bool, str]:
+        """Check whether a model is accessible/served without consuming inference credits."""
+        return True, "not checked by provider"
+
     def set_model(self, model: str) -> None:
         self.model = model
 

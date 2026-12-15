@@ -432,3 +432,39 @@ def test_hf_list_models_filters_gated_by_default(monkeypatch):
     assert "gated" not in seen_calls[1]
 
 
+def test_hf_check_model_metadata(monkeypatch):
+    import huggingface_hub
+
+    outcomes = []
+
+    class StubApi:
+        def __init__(self, token=None):
+            self.token = token
+
+        def model_info(self, model_id, expand=None):
+            val = outcomes.pop(0)
+            if isinstance(val, Exception):
+                raise val
+            return val
+
+    monkeypatch.setattr(huggingface_hub, "HfApi", StubApi)
+    p = HuggingFaceProvider("hf_x_token_value_123456789", "Qwen/Qwen3-Coder-30B-A3B-Instruct", client=FakeClient([]))
+
+    outcomes.append(SimpleNamespace(gated=False, inference_provider_mapping=[SimpleNamespace(provider="together", status="live")]))
+    ok, msg = p.check_model()
+    assert ok and "together" in msg and "gated" not in msg
+
+    outcomes.append(SimpleNamespace(gated=True, inference_provider_mapping={"novita": {"status": "live"}}))
+    ok, msg = p.check_model("meta-llama/Llama-3.1-8B-Instruct")
+    assert ok and "novita" in msg and "gated" in msg
+
+    outcomes.append(SimpleNamespace(gated=False, inference_provider_mapping=[]))
+    ok, msg = p.check_model()
+    assert not ok and "no live Inference Providers" in msg
+
+    outcomes.append(HttpErr(404, "Repository Not Found"))
+    ok, msg = p.check_model()
+    assert not ok and "not found" in msg.lower()
+
+
+

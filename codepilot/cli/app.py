@@ -205,8 +205,12 @@ def doctor(offline: bool = typer.Option(False, "--offline", help="Skip the netwo
     except OSError as exc:
         add("storage dirs writable", False, str(exc))
     if s.token and not offline:
-        ok, msg = create_provider("huggingface", token=s.token, model=s.model).check_connection()
+        provider = create_provider("huggingface", token=s.token, model=s.model)
+        ok, msg = provider.check_connection()
         add("Hugging Face API", ok, msg)
+        if ok:
+            m_ok, m_msg = provider.check_model()
+            add("model availability", m_ok, m_msg)
     t = Table(title="codepilot doctor")
     for col in ("Check", "Status", "Details"):
         t.add_column(col)

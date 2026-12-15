@@ -236,3 +236,30 @@ class HuggingFaceProvider(Provider):
         except Exception as exc:  # noqa: BLE001
             err = classify_error(exc)
             return False, str(err)
+
+    def check_model(self, model: str | None = None) -> tuple[bool, str]:
+        target = model or self.model
+        try:
+            from huggingface_hub import HfApi
+            info = HfApi(token=self._token).model_info(
+                target, expand=["inferenceProviderMapping", "gated"]
+            )
+            mapping = getattr(info, "inference_provider_mapping", None)
+            live_providers: list[str] = []
+            if isinstance(mapping, dict):
+                for prov, details in mapping.items():
+                    status = details.get("status") if isinstance(details, dict) else getattr(details, "status", None)
+                    if status == "live":
+                        live_providers.append(str(prov))
+            elif isinstance(mapping, list):
+                for item in mapping:
+                    if getattr(item, "status", None) == "live" and getattr(item, "provider", None):
+                        live_providers.append(str(item.provider))
+            gated = bool(getattr(info, "gated", False))
+            if not live_providers:
+                suffix = " (and is a gated model)" if gated else ""
+                return False, f"{target} has no live Inference Providers listed on Hugging Face{suffix}"
+            suffix = " (gated model - ensure access is granted)" if gated else ""
+            return True, f"live via {', '.join(live_providers[:5])}{suffix}"
+        except Exception as exc:  # noqa: BLE001
+            return False, str(classify_error(exc))
