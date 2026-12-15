@@ -109,4 +109,31 @@ def test_resume_and_history_delete(ws):
     assert r_miss.exit_code == 1
 
 
+def test_checkpoint_and_restore_commands(make_runtime, ws, monkeypatch):
+    from codepilot.cli.commands import dispatch
+    from codepilot.cli.display import Display
+    from codepilot.cli.interface import Interface
+
+    (ws / "app.py").write_text("v = 1\n", encoding="utf-8")
+    rt, _, _ = make_runtime([], default_answer="yes")
+    ui = Interface(rt.settings, Display(), runtime=rt)
+
+    dispatch(ui, "/checkpoint")
+    dispatch(ui, "/checkpoint before edit")
+    cps = rt.ctx.checkpoints.list()
+    assert len(cps) == 1 and cps[0].label == "before edit"
+    dispatch(ui, "/checkpoint")
+
+    rt.ctx.editor.begin("edit")
+    rt.ctx.editor.read("app.py")
+    rt.ctx.editor.apply("app.py", "v = 2\n")
+    assert (ws / "app.py").read_text(encoding="utf-8") == "v = 2\n"
+
+    monkeypatch.setattr(ui, "confirm", lambda _q: True)
+    dispatch(ui, f"/restore {cps[0].id}")
+    assert (ws / "app.py").read_text(encoding="utf-8") == "v = 1\n"
+    dispatch(ui, "/restore unknown-cp")
+
+
+
 

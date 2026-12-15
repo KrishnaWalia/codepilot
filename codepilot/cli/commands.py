@@ -180,6 +180,58 @@ def cmd_undo(ui: "Interface", arg: str) -> None:
             c.print(f"[green]Force-restored:[/] {', '.join(rep2.restored)}")
 
 
+def cmd_checkpoint(ui: "Interface", arg: str) -> None:
+    c = ui.display.console
+    mgr = ui.runtime.ctx.checkpoints
+    label = arg.strip()
+    if not label:
+        items = mgr.list()
+        if not items:
+            c.print("[dim]No checkpoints created yet. Use /checkpoint <label>.[/dim]")
+            return
+        t = Table(title="CodePilot checkpoints")
+        for col in ("ID", "When", "Label", "Git ref"):
+            t.add_column(col)
+        for cp in items:
+            t.add_row(cp.id, time.strftime("%H:%M:%S", time.localtime(cp.created_at)), cp.label, cp.git_ref or "-")
+        c.print(t)
+        return
+    cp = mgr.create(label)
+    ref_note = f" [dim](Git ref {cp.git_ref})[/dim]" if cp.git_ref else ""
+    c.print(f"[green]Created checkpoint {cp.id}[/] ('{cp.label}'){ref_note}")
+
+
+def cmd_restore(ui: "Interface", arg: str) -> None:
+    c = ui.display.console
+    mgr = ui.runtime.ctx.checkpoints
+    cp_id = arg.strip()
+    if not cp_id:
+        c.print("[yellow]Usage:[/] /restore <checkpoint-id>")
+        return
+    items = mgr.list()
+    cp = next((x for x in items if x.id == cp_id), None) or next((x for x in items if x.id.startswith(cp_id)), None)
+    if cp is None:
+        c.print(f"[red]Unknown checkpoint: {cp_id}[/]")
+        return
+    later = [t for t in mgr.log.list() if t.id not in cp.seen_tx]
+    files = sorted({r.path for t in later for r in t.records})
+    if not files:
+        c.print("[dim]Nothing to restore: no CodePilot changes since this checkpoint.[/dim]")
+        return
+    c.print(f"Checkpoint [bold]{cp.id}[/] ('{cp.label}') would revert: " + ", ".join(files))
+    if not ui.confirm(f"Restore {len(files)} file(s)? (files you edited afterwards are left untouched)"):
+        return
+    reports = mgr.restore(cp.id)
+    ui.runtime.ctx.change_counter += 1
+    restored = [f for r in reports for f in r.restored]
+    conflicts = [f for r in reports for f in r.conflicts]
+    for rel in restored:
+        ui.runtime.ctx.editor.reads.pop(rel, None)
+    c.print(f"[green]Restored:[/] {', '.join(restored) or 'none'}")
+    if conflicts:
+        c.print(f"[yellow]Skipped (changed since by someone else):[/] {', '.join(conflicts)}")
+
+
 def cmd_history(ui: "Interface", arg: str) -> None:
     c = ui.display.console
     store = ui.runtime.store
@@ -294,6 +346,8 @@ COMMANDS: list[Command] = [
     Command("context", "/context", "Show context usage", cmd_context, ("ctx",)),
     Command("diff", "/diff", "Show changes made by CodePilot", cmd_diff, ("d",)),
     Command("undo", "/undo [list|id]", "Undo CodePilot's last change set", cmd_undo, ("u",)),
+    Command("checkpoint", "/checkpoint [label]", "List checkpoints or create a new one", cmd_checkpoint, ("cp",)),
+    Command("restore", "/restore <id>", "Restore CodePilot changes to a checkpoint", cmd_restore),
     Command("history", "/history [text]", "List or search sessions", cmd_history),
     Command("resume", "/resume <id>", "Resume a saved session by id or prefix", cmd_resume),
     Command("compact", "/compact", "Compact the conversation", cmd_compact),
