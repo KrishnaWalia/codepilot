@@ -18,16 +18,23 @@ DEFAULT_MODEL = "Qwen/Qwen2.5-Coder-32B-Instruct"  # a starting suggestion, not 
 
 PROJECT_SAFE_KEYS = {"model", "hf_provider", "max_iterations", "context_tokens", "max_tokens"}
 GLOBAL_KEYS = {
-    "model", "provider", "hf_provider", "mode", "max_iterations", "max_tool_calls", "task_timeout",
+    "model", "provider", "base_url", "hf_provider", "mode", "max_iterations", "max_tool_calls", "task_timeout",
     "command_timeout", "max_output_chars", "max_file_bytes", "context_tokens", "max_tokens",
     "persistence", "sandbox_enabled", "sandbox_image", "sandbox_network", "sandbox_memory",
     "sandbox_cpus", "custom_permissions", "trusted_commands", "request_timeout",
 }
 
 
+def provider_env_var(provider: str) -> str:
+    from .providers.registry import PROVIDER_PRESETS
+    preset = PROVIDER_PRESETS.get(provider)
+    return str(preset["env_var"]) if preset else "HF_TOKEN"
+
+
 @dataclass
 class Settings:
     provider: str = "huggingface"
+    base_url: str = ""
     model: str = DEFAULT_MODEL
     hf_provider: str = "auto"
     mode: str = "developer"
@@ -85,17 +92,46 @@ def _apply(settings: Settings, data: dict[str, Any], allowed: set[str]) -> None:
 def load_settings(workspace: str | Path = ".", **cli: Any) -> Settings:
     ws = Path(workspace).resolve()
     s = Settings(workspace=str(ws))
-    _apply(s, store.read_json(store.global_config_path()), GLOBAL_KEYS)
+    global_data = store.read_json(store.global_config_path())
+    _apply(s, global_data, GLOBAL_KEYS)
     # environment
-    env_map = {"HF_MODEL": "model", "CODEPILOT_MODE": "mode", "HF_PROVIDER": "hf_provider"}
+    env_map = {
+        "CODEPILOT_PROVIDER": "provider",
+        "CODEPILOT_BASE_URL": "base_url",
+        "HF_MODEL": "model",
+        "CODEPILOT_MODEL": "model",
+        "CODEPILOT_MODE": "mode",
+        "HF_PROVIDER": "hf_provider",
+    }
     for env, key in env_map.items():
         if os.environ.get(env):
             _coerce(s, key, os.environ[env])
-    s.token = (os.environ.get("HF_TOKEN") or store.read_saved_token()).strip()
-    # project (untrusted -> allow-list)
-    _apply(s, store.read_json(store.project_config_path(ws)), PROJECT_SAFE_KEYS)
+    # project (untrusted -> allow-list; never provider/base_url/permissions)
+    project_data = store.read_json(store.project_config_path(ws))
+    _apply(s, project_data, PROJECT_SAFE_KEYS)
     # CLI overrides (explicit user intent)
     _apply(s, {k: v for k, v in cli.items() if v is not None}, GLOBAL_KEYS)
+    # if provider was switched without an explicit model override, pick that provider's default
+    explicit_model = (
+        cli.get("model") is not None
+        or bool(os.environ.get("CODEPILOT_MODEL") or os.environ.get("HF_MODEL"))
+        or ("model" in project_data)
+        or (global_data.get("provider", s.provider) == s.provider and "model" in global_data)
+    )
+    if not explicit_model:
+        from .providers.registry import PROVIDER_PRESETS
+        preset_model = (PROVIDER_PRESETS.get(s.provider) or {}).get("default_model", "")
+        if preset_model:
+            s.model = str(preset_model)
+    # resolve active provider credential from environment or saved secrets file
+    env_var = provider_env_var(s.provider)
+    candidates = [env_var, "CODEPILOT_API_KEY"] if s.provider == "openai-compatible" else [env_var]
+    token = ""
+    for var in candidates:
+        token = (os.environ.get(var) or store.read_saved_secret(var)).strip()
+        if token:
+            break
+    s.token = token
     s.max_iterations = max(1, min(s.max_iterations, 200))
     return s
 
@@ -161,8 +197,13 @@ def set_global_key(key: str, raw_value: str) -> Any:
         value = raw
         if key == "mode" and value not in ("safe", "developer", "custom"):
             raise ValueError("mode must be safe, developer, or custom.")
-        if key == "provider" and value != "huggingface":
-            raise ValueError("Unsupported provider; supported: huggingface.")
+        if key == "provider":
+            from .providers.registry import PROVIDERS
+            if value not in PROVIDERS:
+                raise ValueError(f"Unsupported provider {value!r}; supported: {', '.join(PROVIDERS)}")
+        if key == "base_url" and value:
+            from .providers.openai_compat import validate_remote_base_url
+            value = validate_remote_base_url(value)
     save_global(**{key: value})
     return value
 

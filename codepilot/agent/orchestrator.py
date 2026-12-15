@@ -67,8 +67,8 @@ def build_runtime(settings: Settings, *, approver: Approver = deny_all, ui: UI |
     ctx.processes = ProcessManager(guard.root)
     if provider is None:
         provider = create_provider(settings.provider, token=settings.token, model=settings.model,
-                                   timeout=settings.request_timeout, max_tokens=settings.max_tokens,
-                                   hf_provider=settings.hf_provider)
+                                   base_url=settings.base_url, timeout=settings.request_timeout,
+                                   max_tokens=settings.max_tokens, hf_provider=settings.hf_provider)
     models = ModelRegistry(store_paths.data_dir() / "model_capabilities.json")
     audit.record("session_start", workspace=str(guard.root), model=provider.model, mode=settings.mode)
     return AgentRuntime(provider, build_registry(), ctx, settings, ui, Conversation(messages),

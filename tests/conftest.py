@@ -17,7 +17,11 @@ from codepilot.storage.sessions import SessionStore
 @pytest.fixture(autouse=True)
 def isolate_home(tmp_path, monkeypatch):
     monkeypatch.setenv("CODEPILOT_HOME", str(tmp_path / "home"))
-    for var in ("HF_TOKEN", "HF_MODEL", "CODEPILOT_MODE", "HF_PROVIDER"):
+    for var in (
+        "HF_TOKEN", "HF_MODEL", "HF_PROVIDER", "CODEPILOT_MODE",
+        "CODEPILOT_PROVIDER", "CODEPILOT_BASE_URL", "CODEPILOT_MODEL",
+        "GROQ_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY", "CODEPILOT_API_KEY",
+    ):
         monkeypatch.delenv(var, raising=False)
 
 

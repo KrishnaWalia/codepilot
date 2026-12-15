@@ -67,6 +67,31 @@ def test_save_secret_preserves_multiple_provider_keys():
     assert store.read_saved_secret("GROQ_API_KEY") == "gsk_two_value_123456789"
 
 
+def test_load_settings_resolves_per_provider_credentials(ws, monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_groq_secret_value_123456")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-openrouter_secret_123456")
+    monkeypatch.setenv("GEMINI_API_KEY", "AIzaSyGeminiSecretValue1234567890")
+    monkeypatch.setenv("CODEPILOT_API_KEY", "sk-custom_secret_value_123456")
+
+    s_groq = load_settings(ws, provider="groq")
+    assert s_groq.token == "gsk_groq_secret_value_123456" and s_groq.model == "llama-3.3-70b-versatile"
+
+    s_or = load_settings(ws, provider="openrouter")
+    assert s_or.token == "sk-or-v1-openrouter_secret_123456" and s_or.model == "openrouter/free"
+
+    s_gem = load_settings(ws, provider="gemini")
+    assert s_gem.token == "AIzaSyGeminiSecretValue1234567890" and s_gem.model == "gemini-2.5-flash"
+
+    s_custom = load_settings(ws, provider="openai-compatible", base_url="https://api.example.com/v1")
+    assert s_custom.token == "sk-custom_secret_value_123456"
+
+    assert set_global_key("provider", "groq") == "groq"
+    assert set_global_key("base_url", "https://api.example.com/v1/") == "https://api.example.com/v1"
+    with pytest.raises(ValueError):
+        set_global_key("base_url", "http://localhost:11434/v1")
+    reset_global()
+
+
 def test_set_and_reset_global_config(ws):
     store.save_token("hf_keep_this_token_123456789")
     assert set_global_key("mode", "safe") == "safe"
