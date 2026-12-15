@@ -135,5 +135,28 @@ def test_checkpoint_and_restore_commands(make_runtime, ws, monkeypatch):
     dispatch(ui, "/restore unknown-cp")
 
 
+def test_export_transcript_redacts_and_respects_safe_mode(make_runtime, ws):
+    from codepilot.cli.commands import dispatch
+    from codepilot.cli.display import Display
+    from codepilot.cli.interface import Interface
+
+    rt_safe, _, _ = make_runtime([], mode="safe")
+    rt_safe.conversation.add_user("secret is hf_abcdefghijklmnopqrstuvwxyz0123")
+    ui_safe = Interface(rt_safe.settings, Display(), runtime=rt_safe)
+    dispatch(ui_safe, "/export transcript.md")
+    assert not (ws / "transcript.md").exists()
+
+    rt, _, _ = make_runtime([], mode="developer", default_answer="yes")
+    rt.conversation.add_user("secret is hf_abcdefghijklmnopqrstuvwxyz0123")
+    rt.conversation.add_assistant(
+        __import__("codepilot.providers.base", fromlist=["ChatResponse"]).ChatResponse("acknowledged")
+    )
+    ui = Interface(rt.settings, Display(), runtime=rt)
+    dispatch(ui, "/export transcript.md")
+    text = (ws / "transcript.md").read_text(encoding="utf-8")
+    assert "acknowledged" in text and "hf_abcdef" not in text and "[REDACTED]" in text
+
+
+
 
 

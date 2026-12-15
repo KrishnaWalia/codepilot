@@ -133,6 +133,8 @@ def cmd_context(ui: "Interface", arg: str) -> None:
     if rt.last_state:
         s = rt.last_state
         c.print(f"Last task: {s.outcome.value if s.outcome else '-'} | tokens reported: {s.prompt_tokens + s.completion_tokens}")
+    c.print(f"Session totals: tasks={rt.tasks_run}, tool calls={rt.total_tool_calls}, "
+            f"tokens reported={rt.total_prompt_tokens + rt.total_completion_tokens}")
 
 
 def cmd_diff(ui: "Interface", arg: str) -> None:
@@ -293,6 +295,35 @@ def cmd_clear(ui: "Interface", arg: str) -> None:
     ui.display.console.print("[green]Conversation cleared.[/] (File changes and undo history are kept.)")
 
 
+def cmd_export(ui: "Interface", arg: str) -> None:
+    import json
+    from ..security.secrets import redact
+
+    c = ui.display.console
+    path = arg.strip()
+    if not path:
+        c.print("[yellow]Usage:[/] /export <workspace-relative-path.md>")
+        return
+    rt = ui.runtime
+    lines = [f"# CodePilot Session Transcript ({rt.session_id})", ""]
+    for msg in rt.conversation.messages:
+        role = str(msg.get("role", "unknown")).upper()
+        content = redact(str(msg.get("content") or ""))
+        lines.append(f"## {role}")
+        if content.strip():
+            lines.append(content)
+        for tool_call in msg.get("tool_calls") or []:
+            fn = tool_call.get("function") or {}
+            lines.append(f"- Tool call: `{fn.get('name', '')}` `{redact(str(fn.get('arguments', '')))}`")
+        lines.append("")
+    res = rt.registry.execute(
+        "write_file",
+        json.dumps({"path": path, "content": "\n".join(lines)}),
+        rt.ctx,
+    )
+    c.print(f"[green]{res.output}[/]" if res.ok else f"[red]{res.output}[/]")
+
+
 def cmd_permissions(ui: "Interface", arg: str) -> None:
     c = ui.display.console
     pm = ui.runtime.ctx.permissions
@@ -352,6 +383,7 @@ COMMANDS: list[Command] = [
     Command("resume", "/resume <id>", "Resume a saved session by id or prefix", cmd_resume),
     Command("compact", "/compact", "Compact the conversation", cmd_compact),
     Command("clear", "/clear", "Clear the conversation", cmd_clear, ("reset",)),
+    Command("export", "/export <path>", "Export redacted conversation transcript as Markdown", cmd_export),
     Command("permissions", "/permissions [mode]", "Show or change permissions", cmd_permissions, ("perm",)),
     Command("exit", "/exit", "Quit", cmd_exit, ("quit", "q!")),
 ]

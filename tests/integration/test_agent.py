@@ -228,3 +228,18 @@ def test_execute_tests_detects_pytest(make_runtime, ws):
     # run with the interpreter that has pytest installed
     res = rt.registry.execute("run_command", __import__("json").dumps({"command": pycmd("import pytest,sys; sys.exit(pytest.main([r'-q', r'tests']))")}), rt.ctx)
     assert res.ok, res.output
+
+
+def test_cumulative_session_counters(make_runtime, ws):
+    (ws / "a.txt").write_text("hi", encoding="utf-8")
+    script = [
+        reply("", [tc("read_file", path="a.txt")]),
+        reply("read it"),
+        reply("second answer"),
+    ]
+    rt, _, _ = make_runtime(script)
+    rt.run("read a.txt")
+    rt.run("say hello")
+    assert rt.tasks_run == 2 and rt.total_tool_calls == 1
+    assert rt.total_prompt_tokens == 30 and rt.total_completion_tokens == 15
+

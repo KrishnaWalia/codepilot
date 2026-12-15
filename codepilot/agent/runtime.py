@@ -55,6 +55,10 @@ class AgentRuntime:
             self.native_tools = known.tool_calling != "no"
         self.last_state: AgentState | None = None
         self._persisted = len(self.conversation.messages)
+        self.tasks_run = 0
+        self.total_tool_calls = 0
+        self.total_prompt_tokens = 0
+        self.total_completion_tokens = 0
 
     # ---- public --------------------------------------------------------------------------
     def cancel(self) -> None:
@@ -88,6 +92,10 @@ class AgentRuntime:
             files = sorted(self._touched_this_task(set()))
             state.report = build_report(state, files, [], [])  # type: ignore[attr-defined]
             state.files_changed = files  # type: ignore[attr-defined]
+            self.tasks_run += 1
+            self.total_tool_calls += state.tool_calls
+            self.total_prompt_tokens += state.prompt_tokens
+            self.total_completion_tokens += state.completion_tokens
             return state
 
     def _run(self, user_text: str, *, read_only: bool = False, label: str | None = None) -> AgentState:
@@ -184,6 +192,10 @@ class AgentRuntime:
                               tool_calls=state.tool_calls)
         state.report = report  # type: ignore[attr-defined]
         state.files_changed = files  # type: ignore[attr-defined]
+        self.tasks_run += 1
+        self.total_tool_calls += state.tool_calls
+        self.total_prompt_tokens += state.prompt_tokens
+        self.total_completion_tokens += state.completion_tokens
         self._persist()
         return state
 
