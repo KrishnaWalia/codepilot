@@ -196,7 +196,29 @@ def cmd_history(ui: "Interface", arg: str) -> None:
     for s in store.list(15):
         t.add_row(s.id, time.strftime("%Y-%m-%d %H:%M", time.localtime(s.updated_at)), str(s.messages), s.title)
     c.print(t)
-    c.print("[dim]Resume with: codepilot --resume <ID>   Search: /history <text>[/dim]")
+    c.print("[dim]Resume with: /resume <ID> or codepilot --resume <ID>   Search: /history <text>[/dim]")
+
+
+def cmd_resume(ui: "Interface", arg: str) -> None:
+    c = ui.display.console
+    store = ui.runtime.store
+    if store is None:
+        c.print("[dim]History persistence is disabled.[/dim]")
+        return
+    sid = arg.strip()
+    if not sid:
+        c.print("[yellow]Usage:[/] /resume <session-id>")
+        return
+    info = store.get(sid)
+    if info is None:
+        c.print(f"[red]Session not found: {sid}[/]")
+        return
+    msgs = store.load_messages(info.id)
+    ui.runtime.conversation.messages = msgs
+    ui.runtime.conversation.summary = info.summary
+    ui.runtime.session_id = info.id
+    ui.runtime._persisted = len(msgs)
+    c.print(f"[green]Resumed session {info.id}[/] ({len(msgs)} messages)")
 
 
 def cmd_compact(ui: "Interface", arg: str) -> None:
@@ -273,6 +295,7 @@ COMMANDS: list[Command] = [
     Command("diff", "/diff", "Show changes made by CodePilot", cmd_diff, ("d",)),
     Command("undo", "/undo [list|id]", "Undo CodePilot's last change set", cmd_undo, ("u",)),
     Command("history", "/history [text]", "List or search sessions", cmd_history),
+    Command("resume", "/resume <id>", "Resume a saved session by id or prefix", cmd_resume),
     Command("compact", "/compact", "Compact the conversation", cmd_compact),
     Command("clear", "/clear", "Clear the conversation", cmd_clear, ("reset",)),
     Command("permissions", "/permissions [mode]", "Show or change permissions", cmd_permissions, ("perm",)),

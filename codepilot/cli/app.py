@@ -253,20 +253,35 @@ def doctor(offline: bool = typer.Option(False, "--offline", help="Skip the netwo
 
 
 @app.command()
-def history(limit: int = typer.Option(20, "--limit", "-n"), search: Optional[str] = typer.Option(None, "--search", "-s")) -> None:
-    """List (or search) saved sessions."""
+def history(
+    limit: int = typer.Option(20, "--limit", "-n"),
+    search: Optional[str] = typer.Option(None, "--search", "-s"),
+    delete: Optional[str] = typer.Option(None, "--delete", "-d", help="Delete a saved session by id or prefix."),
+) -> None:
+    """List, search, or delete saved sessions."""
     sessions = SessionStore(store.data_dir() / "sessions.sqlite3")
-    if search:
-        for sid, role, snip in sessions.search(search):
-            console.print(f"[cyan]{sid}[/] {role}: {snip}", highlight=False)
-        return
-    t = Table(title="Saved sessions")
-    for col in ("ID", "Updated", "Msgs", "Workspace", "Title"):
-        t.add_column(col)
-    import time
-    for s in sessions.list(limit):
-        t.add_row(s.id, time.strftime("%Y-%m-%d %H:%M", time.localtime(s.updated_at)), str(s.messages), s.workspace, s.title)
-    console.print(t)
+    try:
+        if delete:
+            info = sessions.get(delete.strip())
+            if info is None:
+                console.print(f"[red]Session not found: {delete}[/]")
+                raise typer.Exit(1)
+            sessions.delete(info.id)
+            console.print(f"[green]Deleted session {info.id}[/]")
+            return
+        if search:
+            for sid, role, snip in sessions.search(search):
+                console.print(f"[cyan]{sid}[/] {role}: {snip}", highlight=False)
+            return
+        t = Table(title="Saved sessions")
+        for col in ("ID", "Updated", "Msgs", "Workspace", "Title"):
+            t.add_column(col)
+        import time
+        for s in sessions.list(limit):
+            t.add_row(s.id, time.strftime("%Y-%m-%d %H:%M", time.localtime(s.updated_at)), str(s.messages), s.workspace, s.title)
+        console.print(t)
+    finally:
+        sessions.close()
 
 
 @app.command("history-clear")

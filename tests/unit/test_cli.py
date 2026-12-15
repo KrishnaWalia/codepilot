@@ -75,3 +75,38 @@ def test_config_set_and_reset_commands():
     assert r2.exit_code == 0 and "reset" in r2.output.lower()
 
 
+def test_resume_and_history_delete(ws):
+    from codepilot.agent.orchestrator import build_runtime
+    from codepilot.cli.commands import dispatch
+    from codepilot.cli.display import Display
+    from codepilot.cli.interface import Interface
+    from codepilot.config import load_settings
+    from codepilot.permissions.approvals import ScriptedApprover
+    from codepilot.storage import settings as store_paths
+    from codepilot.storage.sessions import SessionStore
+    from conftest import FakeProvider, reply
+
+    db = store_paths.data_dir() / "sessions.sqlite3"
+    store = SessionStore(db)
+    old_id = store.create(str(ws), "fake-model")
+    store.add_message(old_id, {"role": "user", "content": "earlier task"})
+    store.add_message(old_id, {"role": "assistant", "content": "earlier reply"})
+
+    s = load_settings(ws, persistence=True)
+    s.token = "hf_test_token_value_1234567890"
+    rt = build_runtime(s, approver=ScriptedApprover(), provider=FakeProvider([reply("ok")]), store=store)
+    ui = Interface(s, Display(), runtime=rt)
+    dispatch(ui, f"/resume {old_id[:-2]}")
+    assert rt.session_id == old_id
+    assert any(m["content"] == "earlier reply" for m in rt.conversation.messages)
+    dispatch(ui, "/resume missing-id")
+    assert rt.session_id == old_id
+    store.close()
+
+    r_del = runner.invoke(app, ["history", "--delete", old_id[:-2]])
+    assert r_del.exit_code == 0 and old_id in r_del.output
+    r_miss = runner.invoke(app, ["history", "--delete", old_id])
+    assert r_miss.exit_code == 1
+
+
+
